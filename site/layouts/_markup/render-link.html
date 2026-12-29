@@ -1,0 +1,20 @@
+{{- /* Links written for GitHub (relative .md paths) mapped for the website:
+       a docs README.md becomes its section page, other docs .md files become
+       pages, and anything else in the repo links to its GitHub page. */ -}}
+{{- $u := urls.Parse .Destination -}}
+{{- $href := .Destination -}}
+{{- if and (not $u.IsAbs) (ne $u.Path "") (not (strings.HasPrefix $u.Path "/")) -}}
+  {{- $repo := partial "repo-path.html" (dict "page" .Page "dest" $u.Path) -}}
+  {{- $isDocPage := or (strings.HasSuffix $repo ".md") (strings.HasSuffix $u.Path "/") -}}
+  {{- if and (strings.HasPrefix $repo "docs/") $isDocPage -}}
+    {{- $p := strings.TrimPrefix "docs/" $repo -}}
+    {{- $p = replaceRE `(^|/)README\.md$` "$1" $p -}}
+    {{- $p = replaceRE `\.md$` "/" $p -}}
+    {{- $href = relURL $p -}}
+  {{- else if ne $repo "" -}}
+    {{- $href = printf "%s%s" site.Params.repoBlobURL $repo -}}
+  {{- end -}}
+  {{- with $u.Fragment -}}{{- $href = printf "%s#%s" $href . -}}{{- end -}}
+{{- end -}}
+<a href="{{ $href | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if strings.HasPrefix $href "http" }} rel="noopener"{{ end }}>{{ .Text | safeHTML }}</a>
+{{- /* */ -}}

@@ -1,0 +1,78 @@
+# Hugo site for the docs/ folder, published with GitHub Pages.
+#   Preview:  cd site && hugo server
+#   Build:    cd site && hugo --minify
+baseURL = "https://poshpaws.github.io/arch-pi/"
+locale = "en-GB"
+title = "arch-pi"
+enableGitInfo = false
+# No blog-style taxonomy pages.
+disableKinds = ["taxonomy", "term"]
+
+[module]
+  [[module.imports]]
+    path = "github.com/alex-shpak/hugo-book"
+
+  # Content comes from ../docs (single source; it still reads on GitHub).
+  # Each section README.md becomes that section's landing page.
+  [[module.mounts]]
+    source = "../docs/README.md"
+    target = "content/_index.md"
+  [[module.mounts]]
+    source = "../docs/tutorials/README.md"
+    target = "content/tutorials/_index.md"
+  [[module.mounts]]
+    source = "../docs/how-to/README.md"
+    target = "content/how-to/_index.md"
+  [[module.mounts]]
+    source = "../docs/reference/README.md"
+    target = "content/reference/_index.md"
+  [[module.mounts]]
+    source = "../docs/explanation/README.md"
+    target = "content/explanation/_index.md"
+  [[module.mounts]]
+    source = "../docs"
+    target = "content"
+    files = ["! README.md", "! **/README.md", "! diagrams/**", "! Makefile"]
+  [[module.mounts]]
+    source = "../docs/diagrams"
+    target = "static/diagrams"
+    files = ["*.svg", "*.png"]
+  [[module.mounts]]
+    source = "layouts"
+    target = "layouts"
+
+[params]
+  BookTheme = "auto"
+  BookSection = "*"
+  BookSearch = true
+  BookToC = true
+  BookRepo = "https://github.com/poshpaws/arch-pi"
+  BookEditLink = "{{ .Site.Params.BookRepo }}/edit/main/docs/{{ .Path }}"
+  # Used by the link/image render hooks to map repo paths.
+  repoBlobURL = "https://github.com/poshpaws/arch-pi/blob/main/"
+
+[markup.goldmark.renderer]
+  unsafe = false
+
+# Diataxis section order and labels, set here so docs/ needs no front matter
+# (GitHub would render front matter as a table).
+[[cascade]]
+  weight = 1
+  title = "Tutorials"
+  [cascade.target]
+    path = "/tutorials"
+[[cascade]]
+  weight = 2
+  title = "How-to guides"
+  [cascade.target]
+    path = "/how-to"
+[[cascade]]
+  weight = 3
+  title = "Reference"
+  [cascade.target]
+    path = "/reference"
+[[cascade]]
+  weight = 4
+  title = "Explanation"
+  [cascade.target]
+    path = "/explanation"

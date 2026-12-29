@@ -4,6 +4,7 @@ Learn how this project works by building an Arch Linux ARM image, booting a
 Raspberry Pi 4 from it, and configuring it with Ansible.
 
 **Time**: ~90 minutes (most of it waiting for the image build)
+
 **Level**: Beginner
 
 ## What You'll Learn

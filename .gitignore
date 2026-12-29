@@ -24,3 +24,8 @@ ansible/collections/
 __pycache__/
 .DS_Store
 ._*
+
+# --- Hugo site build output ---
+site/public/
+site/resources/_gen/
+site/.hugo_build.lock

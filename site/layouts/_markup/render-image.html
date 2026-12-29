@@ -1,0 +1,11 @@
+{{- /* Images written for GitHub (../diagrams/x.svg) served from /diagrams/. */ -}}
+{{- $u := urls.Parse .Destination -}}
+{{- $src := .Destination -}}
+{{- if and (not $u.IsAbs) (not (strings.HasPrefix $u.Path "/")) -}}
+  {{- $repo := partial "repo-path.html" (dict "page" .Page "dest" $u.Path) -}}
+  {{- if strings.HasPrefix $repo "docs/diagrams/" -}}
+    {{- $src = relURL (strings.TrimPrefix "docs/" $repo) -}}
+  {{- end -}}
+{{- end -}}
+<img src="{{ $src | safeURL }}" alt="{{ .Text }}"{{ with .Title }} title="{{ . }}"{{ end }} loading="lazy">
+{{- /* */ -}}

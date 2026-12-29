@@ -1,0 +1,9 @@
+{{- /* Input: dict "page" .Page "dest" "../x/y.md". Output: repo-relative path
+       ("docs/x/y.md"), or "" when the page has no source file. */ -}}
+{{- $out := "" -}}
+{{- with .page.File -}}
+  {{- $repoRoot := path.Dir hugo.WorkingDir -}}
+  {{- $abs := path.Clean (path.Join (path.Dir .Filename) $.dest) -}}
+  {{- $out = strings.TrimPrefix (printf "%s/" $repoRoot) $abs -}}
+{{- end -}}
+{{- return $out -}}
