@@ -13,7 +13,7 @@ group).
    so `makepkg` runs as the user without `-s` and never needs sudo.
 2. If `pacman -Q makemkv` is not `makemkv_version`: clones the AUR repo at
    `makemkv_aur_commit`, checks the PKGBUILD's pkgver/pkgrel match, builds as
-   the user (`makepkg` verifies the pinned source sha256 sums) and installs the
+   the locked `aurbuild` system user (`makepkg` verifies the pinned source sha256 sums) and installs the
    package. Takes roughly 10–30 minutes on a Pi 4.
 3. Creates the output directory and `~/.MakeMKV` (0700).
 4. Writes `app_Key` to `~/.MakeMKV/settings.conf` if `makemkv_app_key` is set
@@ -24,7 +24,10 @@ group).
 
 | Variable | Default | Description |
 |---|---|---|
-| `makemkv_user` | `ansible_user` or `archuser` | User who builds and rips |
+| `makemkv_user` | `ansible_user` or `archuser` | User who rips (owns `~/.MakeMKV`, output) |
+| `makemkv_build_user` | `aurbuild` | Locked system user that runs `makepkg` |
+| `makemkv_build_home` | `/var/lib/aurbuild` | Build user home (`0700`) |
+| `makemkv_pkg_stage_dir` | `/var/cache/makemkv-pkg` | Root-only staging for the verified package |
 | `makemkv_version` | `2.1.0-3` | Expected package version |
 | `makemkv_aur_commit` | `473a08d…` | AUR commit reviewed for that version |
 | `makemkv_build_timeout` | `5400` | Build time limit, seconds |

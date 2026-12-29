@@ -1,6 +1,26 @@
 ---
-# Built as the unprivileged user (makepkg refuses root). Dependencies are
-# already installed by pacman, so makepkg runs without -s and never calls sudo.
+# makepkg refuses to run as root, so it runs as a dedicated, locked system
+# user. Dependencies are installed by pacman beforehand, so makepkg runs
+# without -s and never calls sudo. The login user cannot write to the build
+# directory, and root installs only a verified, root-owned copy.
+- name: Create locked AUR build user
+  ansible.builtin.user:
+    name: "{{ makemkv_build_user }}"
+    system: true
+    home: "{{ makemkv_build_home }}"
+    create_home: true
+    shell: /usr/bin/nologin
+    password: "!"
+    comment: AUR package build user
+
+- name: Restrict build user home
+  ansible.builtin.file:
+    path: "{{ makemkv_build_home }}"
+    state: directory
+    owner: "{{ makemkv_build_user }}"
+    group: "{{ makemkv_build_user }}"
+    mode: "0700"
+
 - name: Fetch pinned AUR PKGBUILD
   ansible.builtin.git:
     repo: "{{ makemkv_aur_url }}"
@@ -8,7 +28,7 @@
     version: "{{ makemkv_aur_commit }}"
     force: true
   become: true
-  become_user: "{{ makemkv_user }}"
+  become_user: "{{ makemkv_build_user }}"
 
 - name: Read PKGBUILD
   ansible.builtin.slurp:
@@ -28,7 +48,7 @@
   args:
     chdir: "{{ makemkv_build_dir }}"
   become: true
-  become_user: "{{ makemkv_user }}"
+  become_user: "{{ makemkv_build_user }}"
   async: "{{ makemkv_build_timeout }}"
   poll: 30
   changed_when: true
@@ -38,11 +58,52 @@
   args:
     chdir: "{{ makemkv_build_dir }}"
   become: true
-  become_user: "{{ makemkv_user }}"
+  become_user: "{{ makemkv_build_user }}"
   register: makemkv_pkgfiles
   changed_when: false
 
-- name: Install built package
+- name: Select main package file
+  ansible.builtin.set_fact:
+    makemkv_pkgfile: "{{ makemkv_pkgfiles.stdout_lines | reject('search', '-debug-') | first }}"
+
+- name: Create root-only package staging directory
+  ansible.builtin.file:
+    path: "{{ makemkv_pkg_stage_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# From here on root works only with its own copy, so a later change to the
+# build directory cannot affect what gets installed.
+- name: Copy package to root-owned staging
+  ansible.builtin.copy:
+    src: "{{ makemkv_pkgfile }}"
+    dest: "{{ makemkv_pkg_stage_dir }}/{{ makemkv_pkgfile | basename }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0600"
+  register: makemkv_staged
+
+- name: Read staged package metadata
+  ansible.builtin.command: bsdtar -xOf {{ makemkv_staged.dest }} .PKGINFO
+  register: makemkv_pkginfo
+  changed_when: false
+
+- name: Check staged package is the expected makemkv
+  ansible.builtin.assert:
+    that:
+      - makemkv_pkginfo.stdout is search('(?m)^pkgname = makemkv$')
+      - makemkv_pkginfo.stdout is search('(?m)^pkgver = ' ~ (makemkv_version | regex_escape) ~ '$')
+    fail_msg: "{{ makemkv_staged.dest | basename }} is not makemkv {{ makemkv_version }}; not installing."
+
+- name: Install verified package
   community.general.pacman:
-    name: "{{ makemkv_pkgfiles.stdout_lines | reject('search', '-debug-') | list }}"
+    name: "{{ makemkv_staged.dest }}"
     state: present
+
+- name: Remove staged package
+  ansible.builtin.file:
+    path: "{{ makemkv_staged.dest }}"
+    state: absent

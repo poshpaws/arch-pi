@@ -47,11 +47,19 @@ socket is off by default for the same reason.
 
 ### Supply chain: pinned and verified
 
-Package signatures are verified inside the image build. Each Pi replaces the
+The base tarball is the root of trust: it supplies the image's first pacman
+keyring. Its download server offers no HTTPS, so the build verifies the
+tarball's PGP signature against the Arch Linux ARM Build System key, committed
+in `keys/` and pinned by fingerprint, and stops if the check fails. Package
+signatures are then verified inside the image build. Each Pi replaces the
 build-time pacman signing key with its own on first configuration, so Pis
-flashed from the same image do not share one. Software built from the AUR
-(MakeMKV) is pinned to a reviewed commit, and the role refuses to build if
-the recipe does not match the pinned version.
+flashed from the same image do not share one.
+
+Software built from the AUR (MakeMKV) is pinned to a reviewed commit, and the
+role refuses to build if the recipe does not match the pinned version. It is
+built by a locked system user in a directory the login user cannot write to,
+and root installs only a copy it has checked, so compromising the login
+account is not enough to get a package installed as root.
 
 ### Secrets: encrypted and out of the repository
 

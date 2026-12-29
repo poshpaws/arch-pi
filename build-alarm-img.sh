@@ -19,10 +19,16 @@ readonly IMG_SIZE="${1:-4G}"
 readonly IMG_FILE="${2:-alarm-rpi4.img}"
 readonly BOOT_SIZE_MIB=512
 readonly TARBALL="ArchLinuxARM-rpi-aarch64-latest.tar.gz"
+# os.archlinuxarm.org has no HTTPS; authenticity comes from the detached PGP
+# signature, checked against the Arch Linux ARM Build System key committed in
+# keys/ and pinned here (fingerprint published at
+# https://archlinuxarm.org/about/package-signing).
 readonly BASE_URL="http://os.archlinuxarm.org/os"
+readonly BUILD_KEY_FPR="68B3537F39A313B3E574D06777193F152BDBE6A6"
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly NEW_USER="${NEW_USER:-archuser}"
 readonly AUTH_KEYS="${AUTHORIZED_KEYS:-$SCRIPT_DIR/authorized_keys}"
+readonly BUILD_KEY_FILE="$SCRIPT_DIR/keys/archlinuxarm-build-system.asc"
 readonly COMPRESS="${COMPRESS:-1}"
 readonly ZSTD_LEVEL="${ZSTD_LEVEL:-19}"
 # python: required on the managed host for Ansible modules.
@@ -53,6 +59,7 @@ in_chroot() { arch-chroot "$ROOT" "$@"; }
 check_prereqs() {
     [[ $EUID -eq 0 ]] || die "run as root (sudo)."
     [[ -s "$AUTH_KEYS" ]] || die "authorized_keys not found at $AUTH_KEYS (set AUTHORIZED_KEYS)."
+    [[ -s "$BUILD_KEY_FILE" ]] || die "signing key not found at $BUILD_KEY_FILE."
     [[ "$NEW_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "invalid user name '$NEW_USER'."
 }
 
@@ -71,7 +78,7 @@ prompt_password() {
 
 install_deps() {
     pacman -S --needed --noconfirm dosfstools e2fsprogs libarchive util-linux curl \
-        uboot-tools arch-install-scripts qemu-user-static qemu-user-static-binfmt openssl zstd
+        uboot-tools arch-install-scripts qemu-user-static qemu-user-static-binfmt openssl zstd gnupg
 }
 
 # qemu-user-static-binfmt registers aarch64 with the F (fix-binary) flag,
@@ -82,16 +89,38 @@ setup_binfmt() {
     [[ -e "$entry" ]] || die "qemu-aarch64 binfmt not registered."
 }
 
+# Verify $TARBALL against $TARBALL.sig with gpgv, trusting only the pinned
+# build key. The key file's own fingerprint is checked first, so a swapped key
+# file is rejected too.
+verify_tarball() {
+    local gnupg keyring fpr
+    gnupg="$WORK_DIR/gnupg"; keyring="$gnupg/build-key.gpg"
+    install -d -m700 "$gnupg"
+    fpr="$(gpg --homedir "$gnupg" --batch --with-colons --show-keys "$BUILD_KEY_FILE" 2>/dev/null \
+        | awk -F: '$1=="fpr"{print $10; exit}')"
+    [[ "$fpr" == "$BUILD_KEY_FPR" ]] || die "signing key file fingerprint '$fpr' does not match pin."
+    gpg --homedir "$gnupg" --batch --dearmor -o "$keyring" "$BUILD_KEY_FILE"
+    gpgv --homedir "$gnupg" --keyring "$keyring" --status-fd 1 "$TARBALL.sig" "$TARBALL" 2>/dev/null \
+        | grep -qE "^\[GNUPG:\] VALIDSIG .* ${BUILD_KEY_FPR}\$"
+}
+
 fetch_tarball() {
-    if [[ ! -f "$TARBALL" ]]; then
-        curl -fL -o "$TARBALL" "$BASE_URL/$TARBALL"
+    curl -fsSL -o "$TARBALL.sig" "$BASE_URL/$TARBALL.sig"
+    if [[ -f "$TARBALL" ]] && verify_tarball; then
+        echo "Cached $TARBALL: signature OK."
+        return
     fi
-    curl -fsSL -o "$TARBALL.md5" "$BASE_URL/$TARBALL.md5"
-    md5sum -c "$TARBALL.md5"
+    rm -f "$TARBALL"
+    curl -fL -o "$TARBALL" "$BASE_URL/$TARBALL"
+    verify_tarball || die "$TARBALL: PGP signature check FAILED (tampered or incomplete download)."
+    echo "$TARBALL: signature OK (key $BUILD_KEY_FPR)."
 }
 
 create_image() {
     rm -f "$IMG_FILE"
+    # The image holds password hashes and authorized_keys: owner-only from
+    # the start (not via umask, which would affect files inside the image).
+    install -m600 /dev/null "$IMG_FILE"
     truncate -s "$IMG_SIZE" "$IMG_FILE"
     sfdisk "$IMG_FILE" <<EOF
 label: dos
@@ -274,6 +303,7 @@ trim_image() {
 compress_image() {
     [[ "$COMPRESS" == "1" ]] || return 0
     zstd -T0 "-$ZSTD_LEVEL" -f "$IMG_FILE" -o "$IMG_FILE.zst"
+    chmod 600 "$IMG_FILE.zst"
     chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$IMG_FILE.zst"
     echo "Compressed: $(realpath "$IMG_FILE.zst")"
 }

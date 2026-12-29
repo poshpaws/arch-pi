@@ -7,7 +7,15 @@ makemkv_user_home: "/home/{{ makemkv_user }}"
 makemkv_version: 2.1.0-3
 makemkv_aur_commit: 473a08d5e40f284f36bf9d9f1c77aaf442124dd6
 makemkv_aur_url: https://aur.archlinux.org/makemkv.git
-makemkv_build_dir: "{{ makemkv_user_home }}/.cache/aur/makemkv"
+# Built by a dedicated, locked system user in a directory the login user
+# cannot write to; the package is installed as root from a root-owned copy.
+# (A package built in the login user's home could be swapped by anyone with
+# that account before root installs it, bypassing the sudo password.)
+makemkv_build_user: aurbuild
+makemkv_build_home: /var/lib/aurbuild
+makemkv_build_dir: "{{ makemkv_build_home }}/makemkv"
+# Root-only staging directory for the verified package.
+makemkv_pkg_stage_dir: /var/cache/makemkv-pkg
 # Build on the Pi 4 takes roughly 10-30 minutes.
 makemkv_build_timeout: 5400
 

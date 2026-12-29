@@ -40,12 +40,12 @@ sudo ./build-alarm-img.sh [image-size] [output-file]
 
 | Step | Effect |
 |------|--------|
-| `check_prereqs` | Root, `AUTHORIZED_KEYS` present and non-empty, valid `NEW_USER` |
+| `check_prereqs` | Root, `AUTHORIZED_KEYS` and `keys/archlinuxarm-build-system.asc` present, valid `NEW_USER` |
 | `prompt_password` | Reads and hashes the password |
-| `install_deps` | Host packages: `dosfstools e2fsprogs libarchive util-linux curl uboot-tools arch-install-scripts qemu-user-static qemu-user-static-binfmt openssl zstd` |
+| `install_deps` | Host packages: `dosfstools e2fsprogs libarchive util-linux curl uboot-tools arch-install-scripts qemu-user-static qemu-user-static-binfmt openssl zstd gnupg` |
 | `setup_binfmt` | Ensures the `qemu-aarch64` binfmt handler is registered |
-| `fetch_tarball` | Downloads `ArchLinuxARM-rpi-aarch64-latest.tar.gz` and checks its MD5 |
-| `create_image` | MBR: 512 MiB FAT32 `BOOT`, rest ext4 `ROOT` |
+| `fetch_tarball` | Downloads `ArchLinuxARM-rpi-aarch64-latest.tar.gz` and its `.sig`; `gpgv` verifies it against the committed Arch Linux ARM Build System key, whose fingerprint must equal `68B3537F39A313B3E574D06777193F152BDBE6A6`. A cached tarball is reused only if it verifies; the build stops if a fresh download does not |
+| `create_image` | Image file created mode `0600`; MBR: 512 MiB FAT32 `BOOT`, rest ext4 `ROOT` |
 | `populate_image` | Extracts the tarball with `bsdtar`; moves `/boot` to the FAT partition |
 | `install_packages` | In the image: `pacman-key --init`, `--populate archlinuxarm`, `pacman -Syu sudo cloud-guest-utils python`, cache cleared |
 | `setup_sudo` | `/etc/sudoers.d/10-wheel`: `%wheel ALL=(ALL:ALL) ALL`, checked with `visudo` |
@@ -56,7 +56,7 @@ sudo ./build-alarm-img.sh [image-size] [output-file]
 | `install_grow_service` | `grow-rootfs.service`: on first boot runs `growpart` and `resize2fs`, then writes `/var/lib/grow-rootfs.done` |
 | `fix_boot_refs` | `fstab`, `cmdline.txt` or `boot.txt`/`boot.scr` use the image's `PARTUUID`s |
 | `trim_image` | `fstrim` so freed blocks compress to nothing |
-| `compress_image` | `zstd -T0 -<ZSTD_LEVEL>` |
+| `compress_image` | `zstd -T0 -<ZSTD_LEVEL>`; output mode `0600` |
 
 ## Output
 
@@ -65,7 +65,13 @@ Done: /path/to/<output-file>
 Compressed: /path/to/<output-file>.zst
 ```
 
-On failure:
+Signature failure:
+
+```
+Error: ArchLinuxARM-rpi-aarch64-latest.tar.gz: PGP signature check FAILED (tampered or incomplete download).
+```
+
+Other failures:
 
 ```
 BUILD FAILED (exit <n>): <output-file> is incomplete and was not compressed. See the error above.
@@ -81,7 +87,7 @@ BUILD FAILED (exit <n>): <output-file> is incomplete and was not compressed. See
 | First boot | Root partition and filesystem grow to fill the card |
 | Pacman keyring | Initialised at build time; `site.yml` replaces it per host |
 
-The image contains password hashes and `authorized_keys`. It is git-ignored.
+The image contains password hashes and `authorized_keys`. Both files are owner-only (`0600`) and git-ignored.
 
 ## See Also
 
