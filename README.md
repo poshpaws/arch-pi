@@ -8,6 +8,7 @@ backups, push notifications and a dead man's switch.
 ## Quick Start
 
 ```bash
+git clone https://github.com/poshpaws/arch-pi.git && cd arch-pi
 cp ~/.ssh/id_ed25519.pub authorized_keys
 sudo ./build-alarm-img.sh 8G pi1.img        # on an x86_64 Arch Linux host
 cd ansible

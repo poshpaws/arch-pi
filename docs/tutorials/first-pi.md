@@ -43,7 +43,7 @@ You should see pacman finish with no errors.
 Clone the repository and change into it.
 
 ```bash
-git clone <repository URL> arch-pi
+git clone https://github.com/poshpaws/arch-pi.git
 cd arch-pi
 ```
 
