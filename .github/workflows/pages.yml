@@ -8,10 +8,10 @@ on:
     paths: ["docs/**", "site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
+# Least privilege: nothing beyond read by default; only the deploy job can
+# publish to Pages.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -19,10 +19,16 @@ concurrency:
 
 env:
   HUGO_VERSION: "0.173.2"
+  # SHA-256 of hugo_${HUGO_VERSION}_linux-amd64.deb, from the release's
+  # checksums.txt and GitHub's asset digest (both agreed). Update together.
+  HUGO_SHA256: "4d0bbdb7f0ba1a5909964089bd7b610e351005e9a153034be3be644cba34c9c6"
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -36,6 +42,7 @@ jobs:
         run: |
           curl -fsSL -o hugo.deb \
             "https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}/hugo_${HUGO_VERSION}_linux-amd64.deb"
+          echo "${HUGO_SHA256}  hugo.deb" | sha256sum -c -
           sudo dpkg -i hugo.deb
           hugo version
 
@@ -53,6 +60,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

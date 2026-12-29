@@ -16,5 +16,5 @@
   {{- end -}}
   {{- with $u.Fragment -}}{{- $href = printf "%s#%s" $href . -}}{{- end -}}
 {{- end -}}
-<a href="{{ $href | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if strings.HasPrefix $href "http" }} rel="noopener"{{ end }}>{{ .Text | safeHTML }}</a>
+<a href="{{ $href }}"{{ with .Title }} title="{{ . }}"{{ end }}{{ if strings.HasPrefix $href "http" }} rel="noopener"{{ end }}>{{ .Text | safeHTML }}</a>
 {{- /* */ -}}
