@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Nightly Minecraft world backup to NAS
+
+[Timer]
+OnCalendar={{ minecraft_backup_schedule }}
+RandomizedDelaySec=10min
+# Run at next boot if the Pi was off at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

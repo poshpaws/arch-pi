@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Announce Minecraft server to LAN game scan
+# Runs only while the server runs.
+BindsTo=minecraft.service
+After=minecraft.service
+
+[Service]
+ExecStart={{ minecraft_user_home }}/.local/bin/minecraft-lan-announce
+Restart=on-failure
+
+[Install]
+WantedBy=minecraft.service

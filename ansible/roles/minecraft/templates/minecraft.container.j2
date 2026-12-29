@@ -1,0 +1,37 @@
+# {{ ansible_managed }}
+# Quadlet unit: systemd generates minecraft.service from this file.
+[Unit]
+Description=Minecraft Java server ({{ minecraft_type }} {{ minecraft_version }})
+Wants=network-online.target
+After=network-online.target
+{% if minecraft_notify_ntfy %}
+OnFailure=ntfy-failure@%n.service
+{% endif %}
+
+[Container]
+ContainerName=minecraft
+Image={{ minecraft_image }}
+PublishPort={{ minecraft_port }}:25565/tcp
+# Host user <-> container uid 1000 (the image's user): world files on the host
+# stay owned by {{ minecraft_user }}, so backups need no root.
+UserNS=keep-id:uid=1000,gid=1000
+Volume={{ minecraft_data_dir }}:/data
+EnvironmentFile={{ minecraft_user_home }}/.config/minecraft/server.env
+HealthCmd=mc-health
+HealthStartPeriod=3m
+HealthInterval=1m
+# Give the server time to save the world on stop.
+StopTimeout=90
+{% if minecraft_auto_update %}
+AutoUpdate=registry
+{% endif %}
+
+[Service]
+Restart=on-failure
+# First start pulls the image and generates or upgrades the world.
+TimeoutStartSec=900
+# Must exceed StopTimeout above, or systemd kills the server mid-save.
+TimeoutStopSec=150
+
+[Install]
+WantedBy=default.target

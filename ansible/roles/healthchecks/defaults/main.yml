@@ -1,0 +1,26 @@
+---
+# Healthchecks.io dead man's switch. Checks are created/updated through the
+# Management API (v3) and alert from Healthchecks' side, so they fire even
+# when the host is off.
+healthchecks_user: "{{ ansible_user | default('archuser') }}"
+healthchecks_user_home: "/home/{{ healthchecks_user }}"
+healthchecks_api_url: https://healthchecks.io/api/v3
+# Project API key (read-write). Secret: keep in Ansible Vault.
+healthchecks_api_key: ""
+# Check names are prefixed with this, e.g. "pi1 heartbeat".
+healthchecks_prefix: "{{ pi_hostname | default(inventory_hostname) }}"
+# "*" = send alerts to every integration in the project (email, ntfy, ...).
+healthchecks_channels: "*"
+
+# Heartbeat: host pings every interval; Healthchecks alerts after
+# timeout + grace without a ping. The optional check command decides success
+# (exit 0) or /fail (non-zero, its output becomes the ping body).
+healthchecks_heartbeat_enabled: true
+healthchecks_heartbeat_interval: 5min
+healthchecks_heartbeat_timeout: 300
+healthchecks_heartbeat_grace: 600
+healthchecks_heartbeat_check: ""
+
+# Extra checks other roles/hosts ping with `hc-ping <slug> [start|fail|<rc>]`:
+#   - { slug: minecraft-backup, timeout: 86400, grace: 10800, desc: "..." }
+healthchecks_checks: []

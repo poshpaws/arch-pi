@@ -1,0 +1,3 @@
+---
+# Login user on the Pis (created by build-alarm-img.sh, NEW_USER).
+ansible_user: archuser

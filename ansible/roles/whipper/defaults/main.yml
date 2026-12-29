@@ -1,0 +1,30 @@
+---
+# User who rips CDs; gets optical group access and the whipper config.
+whipper_user: "{{ ansible_user | default('archuser') }}"
+whipper_user_home: "/home/{{ whipper_user }}"
+
+# Where rips land. Templates use whipper's % codes (single %, the role
+# escapes them for the config file):
+#   %A album artist  %d disc title  %y release year  %t track number  %n track title
+whipper_output_directory: "{{ whipper_user_home }}/Music"
+whipper_track_template: "%A/%y - %d/%t - %n"
+whipper_disc_template: "%A/%y - %d/%A - %d"
+
+# Rip discs that MusicBrainz doesn't know (tagged "Unknown Artist").
+whipper_rip_unknown: true
+# Cover art: file (cover.jpg), embed (in each FLAC), complete (both), or "" for none.
+whipper_cover_art: complete
+# Eject when finished: never, failure, success, always.
+whipper_eject: success
+
+# Filename filtering: replace characters illegal on POSIX; set vfat true if
+# the music is copied to FAT/exFAT media or shared to Windows over SMB.
+whipper_path_filter_posix: true
+whipper_path_filter_vfat: false
+
+whipper_musicbrainz_server: https://musicbrainz.org
+
+# python-pillow is needed for cover art.
+whipper_packages:
+  - whipper
+  - python-pillow

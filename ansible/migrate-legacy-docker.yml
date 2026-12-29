@@ -1,0 +1,178 @@
+---
+# Pre-reimage backup of a legacy (Debian + Docker) host. Read-only on the host
+# apart from temporary archives in /var/tmp, which are removed after fetching.
+#
+#   ansible-playbook migrate-legacy-docker.yml
+#
+# Writes to backups/<host>/ on the controller:
+#   docker-containers.json   docker inspect of every container (image, env, mounts)
+#   docker-volumes.txt       docker volume ls
+#   compose-files.tgz        any compose files under /root /opt /srv /home
+#   home-<user>.tgz          the user's home (includes TLS key: keep private)
+#   mount-<container>-<n>.tgz each Minecraft container mount (the world)
+#   extra-paths.tgz          migrate_extra_paths (Vault/Consul data, compose files)
+- name: Back up legacy host before re-imaging
+  hosts: legacy
+  become: true
+  vars:
+    backup_dir: "{{ playbook_dir }}/backups/{{ inventory_hostname }}"
+    remote_tmp_dir: "/var/tmp/migrate-{{ inventory_hostname }}"
+    backup_user: "{{ ansible_user | default('archuser') }}"
+    minecraft_pattern: "(?i)minecraft|itzg|papermc|spigot|crafty"
+    # Other data worth keeping: old HashiCorp Vault/Consul stack (may hold
+    # secrets) and the Minecraft compose project. Override per site.
+    migrate_extra_paths:
+      - /root/docker_vault
+      - /root/minecraft/docker-compose.yaml
+      - /root/minecraft/docker-compose.yaml.org
+  tasks:
+    - name: Create local backup directory
+      ansible.builtin.file:
+        path: "{{ backup_dir }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      become: false
+
+    - name: Create remote staging directory
+      ansible.builtin.file:
+        path: "{{ remote_tmp_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: List container IDs
+      ansible.builtin.command: docker ps -aq
+      register: migrate_container_ids
+      changed_when: false
+
+    - name: Inspect all containers
+      ansible.builtin.command: docker inspect {{ migrate_container_ids.stdout_lines | join(' ') }}
+      register: migrate_inspect
+      changed_when: false
+      when: migrate_container_ids.stdout_lines | length > 0
+
+    - name: List volumes
+      ansible.builtin.command: docker volume ls
+      register: migrate_volumes
+      changed_when: false
+
+    - name: Save container and volume inventory locally
+      ansible.builtin.copy:
+        dest: "{{ backup_dir }}/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: "0600"
+      loop:
+        - name: docker-containers.json
+          content: "{{ (migrate_inspect.stdout | default('[]') | from_json) | to_nice_json }}"
+        - name: docker-volumes.txt
+          content: "{{ migrate_volumes.stdout }}\n"
+      loop_control:
+        label: "{{ item.name }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Select Minecraft containers
+      ansible.builtin.set_fact:
+        migrate_mc: >-
+          {{ (migrate_inspect.stdout | default('[]') | from_json)
+             | selectattr('Config.Image', 'search', minecraft_pattern) | list
+           + (migrate_inspect.stdout | default('[]') | from_json)
+             | selectattr('Name', 'search', minecraft_pattern) | list }}
+
+    - name: Report what was found
+      ansible.builtin.debug:
+        msg: >-
+          {% for c in migrate_mc | unique(attribute='Id') %}
+          {{ c.Name }} image={{ c.Config.Image }} state={{ c.State.Status }}
+          mounts={{ c.Mounts | map(attribute='Source') | list }} env={{ c.Config.Env | reject('search', '(?i)pass|secret|token') | list }};
+          {% else %}No Minecraft container found: check docker-containers.json.{% endfor %}
+
+    - name: Find compose files
+      ansible.builtin.find:
+        paths: [/root, /opt, /srv, /home]
+        patterns: ["docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml"]
+        recurse: true
+        depth: 5
+      register: migrate_compose
+
+    - name: Archive compose files
+      community.general.archive:
+        path: "{{ migrate_compose.files | map(attribute='path') | list }}"
+        dest: "{{ remote_tmp_dir }}/compose-files.tgz"
+        format: gz
+        mode: "0600"
+      when: migrate_compose.matched > 0
+
+    - name: Check extra paths exist
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: "{{ migrate_extra_paths }}"
+      register: migrate_extra_stat
+
+    - name: Archive extra paths
+      community.general.archive:
+        path: "{{ migrate_extra_stat.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+        dest: "{{ remote_tmp_dir }}/extra-paths.tgz"
+        format: gz
+        mode: "0600"
+      when: migrate_extra_stat.results | selectattr('stat.exists') | list | length > 0
+
+    - name: Archive user home
+      community.general.archive:
+        path: "/home/{{ backup_user }}"
+        dest: "{{ remote_tmp_dir }}/home-{{ backup_user }}.tgz"
+        format: gz
+        mode: "0600"
+
+    # Archive while the container is stopped (it is not running now), so the
+    # world files are consistent.
+    - name: Archive Minecraft container mounts
+      community.general.archive:
+        path: "{{ item.1.Source }}"
+        dest: "{{ remote_tmp_dir }}/mount-{{ item.0.Name | regex_replace('^/', '') }}-{{ idx }}.tgz"
+        format: gz
+        mode: "0600"
+      loop: "{{ migrate_mc | unique(attribute='Id') | subelements('Mounts') }}"
+      loop_control:
+        index_var: idx
+        label: "{{ item.0.Name }}: {{ item.1.Source }}"
+
+    - name: Find staged archives
+      ansible.builtin.find:
+        paths: "{{ remote_tmp_dir }}"
+        patterns: "*.tgz"
+      register: migrate_archives
+
+    - name: Fetch archives to controller
+      ansible.builtin.fetch:
+        src: "{{ item.path }}"
+        dest: "{{ backup_dir }}/"
+        flat: true
+      loop: "{{ migrate_archives.files }}"
+      loop_control:
+        label: "{{ item.path | basename }} ({{ (item.size / 1048576) | round(1) }} MiB)"
+
+    # fetch writes 0644; archives contain a TLS private key and Vault data.
+    - name: Restrict local archive permissions
+      ansible.builtin.file:
+        path: "{{ backup_dir }}/{{ item.path | basename }}"
+        mode: "0600"
+      loop: "{{ migrate_archives.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      delegate_to: localhost
+      become: false
+
+    - name: Remove remote staging directory
+      ansible.builtin.file:
+        path: "{{ remote_tmp_dir }}"
+        state: absent
+
+    - name: Report backup location
+      ansible.builtin.debug:
+        msg: >-
+          Backups in {{ backup_dir }}. Check the world archive and
+          docker-containers.json before re-imaging. home-{{ backup_user }}.tgz
+          contains privkey.pem: keep it private.

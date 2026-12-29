@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: archuser
+  description: Minecraft Java server on rootless podman via Quadlet
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: ArchLinux
+      versions: [all]
+dependencies:
+  - role: podman

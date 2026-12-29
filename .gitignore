@@ -1,0 +1,26 @@
+# --- Never publish: site config, secrets, personal data ---
+# Site inventory, host vars and Ansible Vault files (passwords, tokens, IPs).
+ansible/inventories/local/
+# Any vault file outside it, just in case.
+**/vault*.yml
+!ansible/inventories/example/**
+# SSH public keys copied into images (contain user@host comments).
+authorized_keys
+# Migration backups (world data, TLS private key, old Vault data).
+ansible/backups/
+# Lynis reports (hostnames, IPs, MAC addresses, package lists).
+ansible/reports/
+# Built SD images: contain password hashes, authorized_keys, keyring.
+*.img
+*.img.zst
+*.img.xz
+*.tar.gz
+ArchLinuxARM-*.tar.gz*
+
+# --- Tooling noise ---
+ansible/collections/
+*.retry
+.ansible/
+__pycache__/
+.DS_Store
+._*

@@ -1,0 +1,66 @@
+---
+# --- Kernel modules (CIS 1.1.1.x) ---
+# usb-storage is L1 for servers; drop it from the list if the Pi needs USB disks.
+cis_l1_disabled_modules:
+  - cramfs
+  - freevxfs
+  - hfs
+  - hfsplus
+  - jffs2
+  - usb-storage
+
+# --- Network (CIS 3.x) ---
+# CIS wants IPv6 router advertisements ignored. That breaks SLAAC addressing on
+# most home networks; set true only if the Pi has static/DHCPv6 IPv6 or none.
+cis_l1_ignore_ipv6_ra: false
+
+# --- Firewall (CIS 4.x) ---
+cis_l1_firewall_tcp_ports: [22]
+# Accept mDNS (UDP 5353 to the multicast groups) so <host>.local works.
+# Off by default (CIS: deny all not needed); enabled for pis in group_vars.
+cis_l1_firewall_allow_mdns: false
+# Optional: restrict SSH to these source CIDRs (empty = from anywhere).
+cis_l1_ssh_allowed_sources: []
+
+# --- SSH (CIS 5.1.x) ---
+cis_l1_ssh_allow_users: ["{{ ansible_user | default('archuser') }}"]
+cis_l1_ssh_client_alive_interval: 300
+cis_l1_ssh_client_alive_count_max: 3
+cis_l1_ssh_disable_forwarding: true
+
+# --- Accounts / PAM (CIS 5.3-5.4) ---
+cis_l1_faillock_deny: 5
+cis_l1_faillock_unlock_time: 900
+cis_l1_pass_max_days: 365
+cis_l1_pass_min_days: 1
+cis_l1_pass_warn_age: 7
+# Also apply aging to existing users. Off by default: an expired password on a
+# key-only SSH account makes login demand a password change.
+cis_l1_age_existing_users: false
+cis_l1_shell_timeout: 900
+cis_l1_umask: "027"
+
+# --- sudo (CIS 5.2.x) ---
+cis_l1_sudo_timestamp_timeout: 15
+
+# --- Logging (CIS 6.x) ---
+# Persistent journal on an SD card: cap size to limit wear.
+cis_l1_journal_max_use: 200M
+
+# --- Services to disable if installed (CIS 2.x) ---
+cis_l1_disabled_services:
+  - avahi-daemon.service
+  - avahi-daemon.socket
+  - cups.service
+  - cups.socket
+  - rpcbind.service
+  - rpcbind.socket
+  - nfs-server.service
+  - smb.service
+  - vsftpd.service
+  - telnet.socket
+  - dnsmasq.service
+  - snmpd.service
+
+cis_l1_banner: |
+  Authorised users only. All activity may be monitored and reported.

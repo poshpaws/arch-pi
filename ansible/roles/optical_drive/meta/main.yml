@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: archuser
+  description: Shared optical drive access (USB storage, sg, optical group)
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: ArchLinux
+      versions: [all]
+dependencies: []

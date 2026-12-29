@@ -1,0 +1,65 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Consistent Minecraft world backup to the NAS:
+#   save-off + save-all flush -> tar.gz (.part, verified, renamed) -> save-on
+# Saving is always re-enabled, even if the backup fails.
+set -euo pipefail
+
+readonly DATA_DIR="{{ minecraft_data_dir }}"
+readonly DEST="{{ minecraft_backup_mount }}/{{ minecraft_backup_subdir }}"
+readonly KEEP={{ minecraft_backup_keep }}
+readonly VERSION="{{ minecraft_version }}"
+readonly STAMP="$(date +%Y%m%d-%H%M%S)"
+readonly OUT="$DEST/world-$VERSION-$STAMP.tgz"
+
+rcon() { podman exec minecraft rcon-cli "$@"; }
+
+server_running() {
+    [[ "$(podman inspect -f '{% raw %}{{.State.Running}}{% endraw %}' minecraft 2>/dev/null)" == "true" ]]
+}
+
+resume_saving() {
+    if [[ "${SAVING_PAUSED:-0}" == 1 ]]; then
+        rcon save-on >/dev/null || echo "WARNING: save-on failed; run: podman exec minecraft rcon-cli save-on" >&2
+    fi
+}
+
+# Healthchecks dead man's switch (roles/healthchecks), if installed.
+readonly HC_PING="$HOME/.local/bin/hc-ping"
+hc() { [[ -x "$HC_PING" ]] && "$HC_PING" minecraft-backup "$@"; return 0; }
+
+on_exit() {
+    local rc=$?
+    resume_saving
+    echo "exit $rc ${OUT:-}" | hc "$rc"
+}
+trap on_exit EXIT
+hc start </dev/null
+
+# Touching the path triggers the NFS automount; fail clearly if the NAS is down.
+mkdir -p "$DEST" || { echo "NAS not reachable at $DEST" >&2; exit 1; }
+
+SAVING_PAUSED=0
+if server_running; then
+    rcon save-off >/dev/null
+    SAVING_PAUSED=1
+    rcon save-all flush >/dev/null
+fi
+
+tar czf "$OUT.part" -C "$(dirname "$DATA_DIR")" "$(basename "$DATA_DIR")"
+resume_saving
+SAVING_PAUSED=0
+
+gzip -t "$OUT.part"
+mv "$OUT.part" "$OUT"
+echo "Backup OK: $OUT ($(du -h "$OUT" | cut -f1))"
+{% if minecraft_notify_ntfy and minecraft_backup_notify_success %}
+echo "$(basename "$OUT") ($(du -h "$OUT" | cut -f1))" | PRIORITY=low TAGS=floppy_disk \
+    "$HOME/.local/bin/ntfy-send" "Minecraft backup OK on $(hostname)" || true
+{% endif %}
+
+# Retention: newest $KEEP archives; also clear stale .part files from failed runs.
+find "$DEST" -maxdepth 1 -name 'world-*.tgz.part' -mmin +60 -delete
+ls -1t "$DEST"/world-*.tgz 2>/dev/null | tail -n +"$((KEEP + 1))" | while read -r old; do
+    rm -f -- "$old" && echo "Pruned: $old"
+done

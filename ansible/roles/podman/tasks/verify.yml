@@ -1,0 +1,65 @@
+---
+- name: Read podman host info
+  ansible.builtin.command: podman info --format json
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env }}"
+  register: podman_info_raw
+  check_mode: false
+  changed_when: false
+
+- name: Check podman is rootless on cgroups v2 with crun and netavark
+  ansible.builtin.assert:
+    that:
+      - podman_info.host.security.rootless
+      - podman_info.host.cgroupVersion == 'v2'
+      - "'memory' in podman_info.host.cgroupControllers"
+      - podman_info.host.ociRuntime.name == 'crun'
+      - podman_info.host.networkBackend == 'netavark'
+    fail_msg: "Unexpected podman host setup: {{ podman_info.host | dict2items | selectattr('key', 'in', podman_info_keys) | items2dict }}"
+  vars:
+    podman_info: "{{ podman_info_raw.stdout | from_json }}"
+    podman_info_keys: [security, cgroupVersion, cgroupControllers, ociRuntime, networkBackend]
+
+# Docker Engine API ping over the socket, exactly as Docker clients do it.
+- name: Ping Docker-compatible API
+  ansible.builtin.uri:
+    url: http://d/_ping
+    unix_socket: "/run/user/{{ podman_uid }}/podman/podman.sock"
+    return_content: true
+  become: true
+  become_user: "{{ podman_user }}"
+  register: podman_api_ping
+  failed_when: podman_api_ping.content | trim != 'OK'
+
+- name: Check docker CLI and compose versions
+  ansible.builtin.command: "{{ item }}"
+  loop:
+    - docker version
+    - docker compose version
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env | combine({'DOCKER_HOST': 'unix:///run/user/' ~ podman_uid ~ '/podman/podman.sock'}) }}"
+  register: podman_versions
+  check_mode: false
+  changed_when: false
+
+# Fully qualified: containers-common's shortnames.conf aliases the short name
+# "hello-world" to quay.io/podman/hello, which never prints "Hello from Docker!".
+- name: Run hello-world through the docker CLI
+  ansible.builtin.command: docker run --rm docker.io/library/hello-world
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env }}"
+  register: podman_hello
+  changed_when: false
+  failed_when: "'Hello from Docker!' not in podman_hello.stdout"
+  when: podman_smoke_test | bool
+
+- name: Report podman status
+  ansible.builtin.debug:
+    msg:
+      - "API ping: {{ podman_api_ping.content | trim }}"
+      - "{{ podman_versions.results[0].stdout_lines | select('search', 'Version') | first | default('') | trim }}"
+      - "{{ podman_versions.results[1].stdout | trim }}"
+      - "Log in again (or source /etc/profile.d/podman-docker-host.sh) to get DOCKER_HOST."

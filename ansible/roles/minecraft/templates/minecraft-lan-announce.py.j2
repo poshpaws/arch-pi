@@ -1,0 +1,21 @@
+#!/usr/bin/python3
+# {{ ansible_managed }}
+# Advertise the dedicated server to Java clients' "Scanning for games on your
+# local network": the same UDP multicast a single-player "Open to LAN" game
+# sends. Dedicated servers never send it themselves.
+import socket
+import time
+
+GROUP = ("224.0.2.60", 4445)
+INTERVAL_SECONDS = 1.5
+PAYLOAD = "[MOTD]{{ minecraft_lan_announce_name }}[/MOTD][AD]{{ minecraft_port }}[/AD]".encode()
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+# TTL 1: never leaves the local network segment.
+sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+while True:
+    try:
+        sock.sendto(PAYLOAD, GROUP)
+    except OSError:
+        pass  # network briefly down (DHCP renew, cable); keep trying
+    time.sleep(INTERVAL_SECONDS)

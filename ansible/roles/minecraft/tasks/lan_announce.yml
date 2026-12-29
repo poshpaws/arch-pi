@@ -1,0 +1,62 @@
+---
+- name: Create user bin and systemd directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0755"
+  loop:
+    - "{{ minecraft_user_home }}/.local/bin"
+    - "{{ minecraft_user_home }}/.config/systemd/user"
+  when: minecraft_lan_announce | bool
+
+- name: Install LAN announcer script
+  ansible.builtin.template:
+    src: minecraft-lan-announce.py.j2
+    dest: "{{ minecraft_user_home }}/.local/bin/minecraft-lan-announce"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0755"
+  when: minecraft_lan_announce | bool
+  register: minecraft_announce_script
+
+- name: Install LAN announcer service
+  ansible.builtin.template:
+    src: minecraft-lan-announce.service.j2
+    dest: "{{ minecraft_user_home }}/.config/systemd/user/minecraft-lan-announce.service"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0644"
+  when: minecraft_lan_announce | bool
+  register: minecraft_announce_unit
+
+- name: Start LAN announcer
+  ansible.builtin.systemd_service:
+    name: minecraft-lan-announce.service
+    scope: user
+    enabled: true
+    state: "{{ 'restarted' if (minecraft_announce_script is changed or minecraft_announce_unit is changed) else 'started' }}"
+    daemon_reload: true
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  when: minecraft_lan_announce | bool
+  # In --check the unit file is not written yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Stop LAN announcer when disabled
+  ansible.builtin.systemd_service:
+    name: minecraft-lan-announce.service
+    scope: user
+    enabled: false
+    state: stopped
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  when: not (minecraft_lan_announce | bool)
+  register: minecraft_announce_stop
+  # The unit may never have been installed.
+  failed_when:
+    - minecraft_announce_stop is failed
+    - "'Could not find' not in (minecraft_announce_stop.msg | default(''))"

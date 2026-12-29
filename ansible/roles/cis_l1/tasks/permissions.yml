@@ -1,0 +1,40 @@
+---
+# CIS 1.7.x banners and 7.1.x file permissions.
+- name: Write local login banners
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    mode: "0644"
+    owner: root
+    group: root
+    content: "{{ cis_l1_banner }}"
+  loop: [/etc/issue, /etc/motd]
+
+- name: Set permissions on account files
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/passwd, mode: "0644" }
+    - { path: /etc/group, mode: "0644" }
+    - { path: /etc/shadow, mode: "0600" }
+    - { path: /etc/gshadow, mode: "0600" }
+    - { path: /etc/passwd-, mode: "0600" }
+    - { path: /etc/group-, mode: "0600" }
+    - { path: /etc/shadow-, mode: "0600" }
+    - { path: /etc/gshadow-, mode: "0600" }
+  loop_control:
+    label: "{{ item.path }}"
+  failed_when: false
+
+# Report only: fixing these needs a human decision.
+- name: Find world-writable files
+  ansible.builtin.command: find / -xdev -type f -perm -0002 -print
+  register: cis_l1_world_writable
+  check_mode: false
+  changed_when: false
+
+- name: Report world-writable files
+  ansible.builtin.debug:
+    msg: "{{ cis_l1_world_writable.stdout_lines | default([]) or 'none' }}"

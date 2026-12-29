@@ -1,0 +1,58 @@
+---
+- name: Require ntfy topic
+  ansible.builtin.assert:
+    that: ntfy_topic | length > 0
+    fail_msg: Set ntfy_topic (store it in Ansible Vault).
+    quiet: true
+  no_log: true
+
+- name: Create ntfy directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ ntfy_user }}"
+    group: "{{ ntfy_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ ntfy_user_home }}/.config/ntfy", mode: "0700" }
+    - { path: "{{ ntfy_user_home }}/.local/bin", mode: "0755" }
+    - { path: "{{ ntfy_user_home }}/.config/systemd/user", mode: "0755" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Write ntfy settings
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ ntfy_user_home }}/.config/ntfy/env"
+    owner: "{{ ntfy_user }}"
+    group: "{{ ntfy_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Install ntfy-send helper
+  ansible.builtin.template:
+    src: ntfy-send.j2
+    dest: "{{ ntfy_user_home }}/.local/bin/ntfy-send"
+    owner: "{{ ntfy_user }}"
+    group: "{{ ntfy_user }}"
+    mode: "0755"
+
+- name: Install failure notification template unit
+  ansible.builtin.template:
+    src: ntfy-failure@.service.j2
+    dest: "{{ ntfy_user_home }}/.config/systemd/user/ntfy-failure@.service"
+    owner: "{{ ntfy_user }}"
+    group: "{{ ntfy_user }}"
+    mode: "0644"
+
+- name: Send test notification
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    echo "Test from {{ ansible_facts['hostname'] }}: notifications are working." |
+    TAGS=white_check_mark {{ ntfy_user_home }}/.local/bin/ntfy-send "ntfy test"
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: "{{ ntfy_user }}"
+  changed_when: true
+  when: ntfy_send_test | bool and not ansible_check_mode

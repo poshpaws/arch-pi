@@ -1,0 +1,5 @@
+---
+# ntfy push notifications (roles/ntfy). The topic is the secret: anyone who
+# knows it can read and post. Subscribe to it in the ntfy app.
+ntfy_server: https://ntfy.sh
+ntfy_topic: "{{ vault_ntfy_topic }}"

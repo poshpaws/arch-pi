@@ -1,0 +1,36 @@
+---
+makemkv_user: "{{ ansible_user | default('archuser') }}"
+makemkv_user_home: "/home/{{ makemkv_user }}"
+
+# Pinned AUR build. To upgrade: review the new PKGBUILD on
+# https://aur.archlinux.org/packages/makemkv, then update both values.
+makemkv_version: 2.1.0-3
+makemkv_aur_commit: 473a08d5e40f284f36bf9d9f1c77aaf442124dd6
+makemkv_aur_url: https://aur.archlinux.org/makemkv.git
+makemkv_build_dir: "{{ makemkv_user_home }}/.cache/aur/makemkv"
+# Build on the Pi 4 takes roughly 10-30 minutes.
+makemkv_build_timeout: 5400
+
+# Rips are full-quality MKV (DVD 4-9 GB, Blu-ray 20-50 GB each): point this
+# at a USB SSD/HDD, not the SD card.
+makemkv_output_directory: "{{ makemkv_user_home }}/Videos"
+# Skip titles shorter than this (menus, trailers, fake playlists).
+makemkv_min_length_seconds: 600
+
+# Registration key. DVD ripping is free; Blu-ray needs a key after the
+# 30-day trial (purchased, or the monthly beta key from the MakeMKV forum).
+# Store it in Ansible Vault, never in plain text. Empty = leave unset.
+makemkv_app_key: ""
+
+# Runtime deps from the PKGBUILD, installed via pacman so makepkg never needs
+# sudo. libdvdcss: DVD CSS fallback; mkvtoolnix-cli: inspect/edit rips.
+makemkv_build_packages: [base-devel, git]
+makemkv_runtime_packages:
+  - expat
+  - ffmpeg
+  - hicolor-icon-theme
+  - openssl
+  - qt5-base
+  - zlib
+  - libdvdcss
+  - mkvtoolnix-cli

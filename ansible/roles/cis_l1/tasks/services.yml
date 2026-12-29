@@ -1,0 +1,16 @@
+---
+# CIS 2.x: disable server services that are not needed. Only touches units
+# that are installed. service_facts misses .socket units, hence systemctl.
+- name: List installed unit files
+  ansible.builtin.command: systemctl list-unit-files --no-legend --no-pager  # noqa: command-instead-of-module
+  register: cis_l1_unit_files
+  check_mode: false
+  changed_when: false
+
+- name: Stop and disable unneeded services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ cis_l1_disabled_services }}"
+  when: cis_l1_unit_files.stdout is search('^' ~ (item | regex_escape) ~ '\\s', multiline=True)

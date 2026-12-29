@@ -1,0 +1,9 @@
+# Not loaded (.example). Create the real, encrypted files with:
+#   ./set-become-password.sh                          -> vault_become_password
+#   ./set-vault-secret.sh vault_ntfy_topic            (random, e.g. openssl rand -hex 16)
+#   ./set-vault-secret.sh vault_healthchecks_api_key  (project API key, read-write)
+vault_become_password: CHANGE_ME
+vault_ntfy_topic: CHANGE_ME
+vault_healthchecks_api_key: CHANGE_ME
+# set-become-password.sh also writes group_vars/all/become.yml:
+#   ansible_become_password: "{{ vault_become_password }}"

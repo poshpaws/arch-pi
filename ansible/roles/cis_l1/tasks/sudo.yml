@@ -1,0 +1,13 @@
+---
+# CIS 5.2.x: sudo uses a pty, logs to a file, and re-prompts after a timeout.
+- name: Write sudo CIS defaults
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/20-cis
+    mode: "0440"
+    owner: root
+    group: root
+    validate: visudo -cf %s
+    content: |
+      Defaults use_pty
+      Defaults logfile="/var/log/sudo.log"
+      Defaults timestamp_timeout={{ cis_l1_sudo_timestamp_timeout }}

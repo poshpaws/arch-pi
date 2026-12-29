@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Healthchecks heartbeat every {{ healthchecks_heartbeat_interval }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ healthchecks_heartbeat_interval }}
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report Minecraft health to Healthchecks
+
+[Service]
+Type=oneshot
+ExecStart={{ minecraft_user_home }}/.local/bin/minecraft-health-ping

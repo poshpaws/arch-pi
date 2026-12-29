@@ -1,0 +1,36 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Rip a DVD or Blu-ray to MKV with MakeMKV (lossless remux, no transcoding).
+#
+# Usage: rip-video [title|all] [min-length-seconds]
+#   rip-video          list titles, then rip all titles >= {{ makemkv_min_length_seconds }}s
+#   rip-video 0        rip title 0 only (numbers from the listing)
+#   rip-video all 120  rip all titles >= 120s
+set -euo pipefail
+
+readonly OUT_ROOT="{{ makemkv_output_directory }}"
+readonly TITLE="${1:-all}"
+readonly MINLEN="${2:-{{ makemkv_min_length_seconds }}}"
+
+if [[ $EUID -eq 0 ]]; then
+    echo "Run as your normal user, not root." >&2; exit 1
+fi
+if ! id -nG | grep -qw optical; then
+    echo "Not in group 'optical' in this session. Log out and back in first." >&2; exit 1
+fi
+
+info="$(makemkvcon -r --cache=1 info disc:0)"
+# CINFO:2 is the disc name; fall back to a timestamp.
+name="$(sed -n 's/^CINFO:2,0,"\(.*\)"$/\1/p' <<<"$info" | tr -c 'A-Za-z0-9._ \n-' '_')"
+name="${name:-disc-$(date +%Y%m%d-%H%M%S)}"
+dest="$OUT_ROOT/$name"
+
+echo "== Disc: $name"
+sed -n 's/^TINFO:\([0-9]*\),9,0,"\(.*\)"$/  title \1  length \2/p' <<<"$info"
+
+mkdir -p "$dest"
+echo "== Free space at $OUT_ROOT: $(df -h --output=avail "$OUT_ROOT" | tail -1 | tr -d ' ')"
+echo "== Ripping title '$TITLE' (min ${MINLEN}s) to $dest"
+makemkvcon mkv disc:0 "$TITLE" "$dest" --minlength="$MINLEN" --progress=-same
+echo "== Done"
+ls -lh "$dest"

@@ -1,0 +1,69 @@
+---
+- name: Install whipper and helpers
+  community.general.pacman:
+    name: "{{ whipper_packages }}"
+    state: present
+
+- name: Create output and config directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ whipper_user }}"
+    group: "{{ whipper_user }}"
+    mode: "0755"
+  loop:
+    - "{{ whipper_output_directory }}"
+    - "{{ whipper_user_home }}/.config/whipper"
+
+# Set keys individually: whipper writes its own [drive:...] sections (offset,
+# cache defeat) into the same file, and a template would wipe them.
+- name: Configure whipper defaults
+  community.general.ini_file:
+    path: "{{ whipper_user_home }}/.config/whipper/whipper.conf"
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+    value: "{{ item.value }}"
+    state: "{{ 'absent' if item.value | string == '' else 'present' }}"
+    owner: "{{ whipper_user }}"
+    group: "{{ whipper_user }}"
+    mode: "0644"
+    create: true
+  loop: "{{ whipper_settings }}"
+  loop_control:
+    label: "[{{ item.section }}] {{ item.option }}"
+  vars:
+    whipper_settings:
+      - { section: main, option: path_filter_posix, value: "{{ whipper_path_filter_posix }}" }
+      - { section: main, option: path_filter_vfat, value: "{{ whipper_path_filter_vfat }}" }
+      - { section: musicbrainz, option: server, value: "{{ whipper_musicbrainz_server }}" }
+      - { section: whipper, option: eject, value: "{{ whipper_eject }}" }
+      - { section: whipper.cd.rip, option: unknown, value: "{{ whipper_rip_unknown }}" }
+      - { section: whipper.cd.rip, option: cover_art, value: "{{ whipper_cover_art }}" }
+      - { section: whipper.cd.rip, option: output_directory, value: "{{ whipper_output_directory }}" }
+      # ConfigParser interpolation: a literal % must be written %%.
+      - { section: whipper.cd.rip, option: track_template, value: "{{ whipper_track_template | replace('%', '%%') }}" }
+      - { section: whipper.cd.rip, option: disc_template, value: "{{ whipper_disc_template | replace('%', '%%') }}" }
+
+- name: Install drive setup helper
+  ansible.builtin.copy:
+    src: whipper-drive-setup
+    dest: /usr/local/bin/whipper-drive-setup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check whipper runs as rip user
+  ansible.builtin.command: whipper --version
+  become: true
+  become_user: "{{ whipper_user }}"
+  register: whipper_version
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Report whipper status
+  ansible.builtin.debug:
+    msg: >-
+      {{ whipper_version.stdout }} ready. Rips go to {{ whipper_output_directory }}.
+      One-off per drive: log in again (optical group) and run whipper-drive-setup
+      with a pressed audio CD inserted.
+  when: not ansible_check_mode

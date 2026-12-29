@@ -1,0 +1,65 @@
+---
+# Minecraft Java server in rootless podman, run by systemd via a Quadlet unit.
+minecraft_user: "{{ podman_user | default(ansible_user) | default('archuser') }}"
+minecraft_user_home: "/home/{{ minecraft_user }}"
+minecraft_data_dir: "{{ minecraft_user_home }}/minecraft/data"
+
+# You must accept https://aka.ms/MinecraftEULA; the role refuses to run until
+# this is true.
+minecraft_eula_accepted: false
+
+# itzg/minecraft-server is multi-arch (arm64). Java 21 is required from 1.20.5;
+# use the java17 tag for 1.17-1.20.4.
+minecraft_image: docker.io/itzg/minecraft-server:java21
+# Server version, pinned. Upgrading a world is one-way: back up first. A world
+# can never be loaded by an older server than the one that last saved it.
+minecraft_version: "1.21.11"
+minecraft_type: VANILLA
+minecraft_level_name: world
+minecraft_mode: survival
+minecraft_difficulty: easy
+minecraft_motd: A Minecraft Server
+minecraft_max_players: 10
+# Heap. Pi 4 8 GB: 3G leaves room for the OS and page cache.
+minecraft_memory: 3G
+minecraft_port: 25565
+minecraft_timezone: Etc/UTC
+
+# Player names. Empty lists leave existing ops/whitelist untouched.
+minecraft_ops: []
+minecraft_whitelist: []
+minecraft_enforce_whitelist: false
+
+# Optional: controller-side .tgz of an existing server data dir (e.g. from
+# migrate-legacy-docker.yml). Restored only if the data dir has no world yet.
+minecraft_restore_archive: ""
+# Path inside the archive to strip, so that <level>/level.dat lands at
+# {{ minecraft_data_dir }}/<level>/level.dat. Set after inspecting the archive.
+minecraft_restore_strip_components: 0
+
+# Container label so podman-auto-update.timer pulls newer java17 images.
+minecraft_auto_update: true
+
+# Make the server appear in Java clients' "Scanning for games on your local
+# network" list (UDP multicast 224.0.2.60:4445). Dedicated servers do not do
+# this themselves. The name shown in the list:
+minecraft_lan_announce: true
+minecraft_lan_announce_name: "{{ minecraft_motd }}"
+
+# Nightly world backup to NAS over NFS (automount, never blocks boot).
+minecraft_backup_enabled: false
+minecraft_backup_nfs_src: ""            # e.g. nas.example.lan:/export/backups
+minecraft_backup_mount: /mnt/backup
+# Backups land in <mount>/<subdir>/world-<version>-<timestamp>.tgz
+minecraft_backup_subdir: "{{ pi_hostname | default(inventory_hostname) }}/minecraft"
+minecraft_backup_keep: 14
+minecraft_backup_schedule: "*-*-* 04:00:00"
+
+# ntfy notifications (roles/ntfy; needs ntfy_topic). Failure of the server
+# (after its own restarts give up) or of a backup always notifies when on.
+minecraft_notify_ntfy: false
+minecraft_backup_notify_success: false
+
+# Report server health to Healthchecks every 5 min (needs monitoring.yml and a
+# "minecraft" entry in healthchecks_checks).
+minecraft_healthchecks: false

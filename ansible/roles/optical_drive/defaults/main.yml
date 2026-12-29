@@ -1,0 +1,3 @@
+---
+# User given access to optical drives.
+optical_drive_user: "{{ ansible_user | default('archuser') }}"

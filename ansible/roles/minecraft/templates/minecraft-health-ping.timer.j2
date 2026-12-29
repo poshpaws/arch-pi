@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Report Minecraft health to Healthchecks every 5 min
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+---
+# NFS mounts that must never block or fail boot. Each entry:
+#   src:   server:/export
+#   path:  local mount point
+#   opts:  extra options appended to nfs_mounts_base_opts (optional)
+nfs_mounts_entries: []
+
+# x-systemd.automount: boot only sets up an automount point and never waits
+#   for the server; the real mount happens on first access to the path.
+# nofail: a failed mount is not a boot failure.
+# _netdev: ordered after the network is up.
+# mount-timeout: give up after 15 s instead of systemd's 90 s default.
+# idle-timeout: unmount after 10 min unused, so a NAS reboot is picked up.
+# nfsvers=4: no rpcbind/statd needed (cis_l1 disables rpcbind).
+nfs_mounts_base_opts: >-
+  defaults,nfsvers=4,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=15s,x-systemd.idle-timeout=10min

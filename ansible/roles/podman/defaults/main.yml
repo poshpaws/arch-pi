@@ -1,0 +1,31 @@
+---
+# Rootless Podman for this user, with a Docker-compatible API socket.
+podman_user: "{{ ansible_user | default('archuser') }}"
+
+podman_packages:
+  - podman
+  - podman-docker      # /usr/bin/docker -> podman, man pages, docker.sock symlink
+  - docker-compose     # Compose v2 (Go); used by `docker compose` and `podman compose`
+  - crun
+  - netavark
+  - aardvark-dns
+  - passt              # rootless networking (pasta)
+
+# Short image names (`docker run nginx`) resolve like Docker: from Docker Hub.
+podman_unqualified_search_registries:
+  - docker.io
+
+# Subordinate ID range used only if the user has none yet.
+podman_subid_start: 165536
+podman_subid_count: 65536
+
+# Also run the root-owned API socket (/run/podman/podman.sock, and the
+# /run/docker.sock symlink from podman-docker). Off: rootless is safer, and
+# root containers would bypass the CIS firewall/forwarding settings.
+podman_rootful_socket: false
+
+# Update containers labelled io.containers.autoupdate=registry daily.
+podman_auto_update: true
+
+# Pull and run hello-world through the docker CLI shim as a final check.
+podman_smoke_test: true

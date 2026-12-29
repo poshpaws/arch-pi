@@ -1,0 +1,30 @@
+---
+# Lynis audit: run before and after harden.yml to measure the change.
+# Report saved locally to reports/<host>-lynis-<timestamp>.dat
+- name: Lynis security audit
+  hosts: pis
+  become: true
+  tasks:
+    - name: Install lynis
+      community.general.pacman:
+        name: lynis
+        state: present
+
+    - name: Run lynis audit
+      ansible.builtin.command: lynis audit system --quick --no-colors --cronjob
+      changed_when: false
+
+    - name: Read hardening index
+      ansible.builtin.command: awk -F= '/^hardening_index=/{print $2}' /var/log/lynis-report.dat
+      register: lynis_index
+      changed_when: false
+
+    - name: Save report locally
+      ansible.builtin.fetch:
+        src: /var/log/lynis-report.dat
+        dest: "reports/{{ inventory_hostname }}-lynis-{{ ansible_facts['date_time']['iso8601_basic_short'] }}.dat"
+        flat: true
+
+    - name: Report hardening index
+      ansible.builtin.debug:
+        msg: "Lynis hardening index on {{ inventory_hostname }}: {{ lynis_index.stdout }}"

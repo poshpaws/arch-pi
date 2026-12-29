@@ -1,0 +1,5 @@
+---
+# Healthchecks.io project API key (read-write), set with:
+#   ./set-vault-secret.sh vault_healthchecks_api_key
+# (writes inventories/local/group_vars/all/, git-ignored)
+healthchecks_api_key: "{{ vault_healthchecks_api_key | default('') }}"

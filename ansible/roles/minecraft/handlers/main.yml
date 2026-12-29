@@ -1,0 +1,12 @@
+---
+- name: Restart minecraft
+  ansible.builtin.systemd_service:
+    name: minecraft.service
+    scope: user
+    state: restarted
+    daemon_reload: true
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  # In --check the Quadlet file is not written, so the unit does not exist.
+  ignore_errors: "{{ ansible_check_mode }}"

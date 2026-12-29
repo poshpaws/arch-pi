@@ -1,0 +1,43 @@
+---
+# CIS 1.1.2.x: /tmp and /dev/shm mounted nodev,nosuid,noexec.
+# Arch mounts /tmp as tmpfs via systemd tmp.mount; override its options.
+- name: Check /tmp is a tmpfs
+  ansible.builtin.set_fact:
+    cis_l1_tmp_is_tmpfs: >-
+      {{ ansible_facts['mounts'] | selectattr('mount', 'equalto', '/tmp')
+         | selectattr('fstype', 'equalto', 'tmpfs') | list | length > 0 }}
+
+- name: Harden /tmp mount options
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/tmp.mount.d/60-cis.conf
+    mode: "0644"
+    content: |
+      [Mount]
+      Options=mode=1777,strictatime,nosuid,nodev,noexec,size=50%%,nr_inodes=1m
+  when: cis_l1_tmp_is_tmpfs | bool
+  notify: [Reload systemd, Remount tmp]
+
+- name: Warn when /tmp is not a tmpfs
+  ansible.builtin.debug:
+    msg: "/tmp is not a tmpfs; CIS /tmp mount controls not applied."
+  when: not cis_l1_tmp_is_tmpfs | bool
+
+- name: Harden /dev/shm mount options
+  ansible.posix.mount:
+    path: /dev/shm
+    src: tmpfs
+    fstype: tmpfs
+    opts: defaults,nosuid,nodev,noexec
+    state: present
+  notify: Remount shm
+
+# CIS 1.1.1.x: unused filesystem and storage modules cannot be loaded.
+- name: Disable unused kernel modules
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/60-cis.conf
+    mode: "0644"
+    content: |
+      {% for mod in cis_l1_disabled_modules %}
+      install {{ mod }} /bin/false
+      blacklist {{ mod }}
+      {% endfor %}

@@ -1,0 +1,90 @@
+---
+- name: Install NFS client
+  community.general.pacman:
+    name: nfs-utils
+    state: present
+  when: nfs_mounts_entries | length > 0
+
+# Only create missing mount points. Once mounted, the path is the server's
+# export root: changing its owner/mode fails (root squash) or would alter the
+# NAS, so existing paths are never touched.
+- name: Check mount points
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop: "{{ nfs_mounts_entries }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: nfs_mounts_points
+
+- name: Create missing mount points
+  ansible.builtin.file:
+    path: "{{ item.item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ nfs_mounts_points.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when: not item.stat.exists
+
+# state=present writes fstab only. state=mounted would mount now and fail the
+# play if the server is down, which is exactly what must not happen.
+- name: Add NFS entries to fstab
+  ansible.posix.mount:
+    src: "{{ item.src }}"
+    path: "{{ item.path }}"
+    fstype: nfs
+    opts: "{{ ([nfs_mounts_base_opts] + ([item.opts] if item.opts | default('') else [])) | join(',') }}"
+    dump: "0"
+    passno: "0"
+    state: present
+  loop: "{{ nfs_mounts_entries }}"
+  loop_control:
+    label: "{{ item.src }} -> {{ item.path }}"
+  notify: Reload systemd for fstab
+
+- name: Apply fstab changes before starting automounts
+  ansible.builtin.meta: flush_handlers
+
+# Unit names follow systemd's path escaping (e.g. '-' -> \x2d); ask systemd.
+- name: Resolve automount unit names
+  ansible.builtin.command: systemd-escape --path --suffix=automount {{ item.path }}
+  loop: "{{ nfs_mounts_entries }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: nfs_mounts_units
+  check_mode: false
+  changed_when: false
+
+# Arms the automount point now (as boot would); does not contact the server.
+- name: Start automount units
+  ansible.builtin.systemd_service:
+    name: "{{ item.stdout }}"
+    state: started
+  loop: "{{ nfs_mounts_units.results }}"
+  loop_control:
+    label: "{{ item.stdout }}"
+  when: not ansible_check_mode
+
+# Informational: touching the path triggers the real mount. A failure here is
+# reported, not fatal, because the NAS may legitimately be off.
+- name: Test NFS mounts
+  ansible.builtin.command: timeout 20 ls -d {{ item.path }}/.
+  loop: "{{ nfs_mounts_entries }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: nfs_mounts_test
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: Report NFS mount status
+  ansible.builtin.debug:
+    msg: >-
+      {{ item.item.path }}: {{ 'reachable' if item.rc == 0 else 'NOT reachable now (boot unaffected): ' ~ (item.stderr | default('timeout', true)) }}
+  loop: "{{ nfs_mounts_test.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when: not ansible_check_mode

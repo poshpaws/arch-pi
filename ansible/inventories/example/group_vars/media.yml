@@ -1,0 +1,5 @@
+---
+# NAS shares for media hosts (automount; never blocks boot).
+nfs_mounts_entries:
+  - src: nas.example.lan:/export/music
+    path: /music

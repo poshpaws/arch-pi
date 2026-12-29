@@ -1,0 +1,9 @@
+---
+# User whose systemd units can notify (helper + failure template unit).
+ntfy_user: "{{ ansible_user | default('archuser') }}"
+ntfy_user_home: "/home/{{ ntfy_user }}"
+ntfy_server: https://ntfy.sh
+# Required. Treat as a secret (Ansible Vault): it grants read and post.
+ntfy_topic: ""
+# Send a test message when the role runs (-e ntfy_send_test=true).
+ntfy_send_test: false

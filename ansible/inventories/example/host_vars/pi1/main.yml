@@ -1,0 +1,29 @@
+---
+# Example: media + Minecraft host.
+cis_l1_firewall_tcp_ports: [22, 25565]
+
+# Read https://aka.ms/MinecraftEULA, then set true.
+minecraft_eula_accepted: false
+minecraft_image: docker.io/itzg/minecraft-server:java25
+minecraft_version: "26.4.1"
+minecraft_memory: 3G
+minecraft_timezone: Etc/UTC
+
+# Restore an existing world on first run (archive entries under data/...).
+minecraft_restore_archive: ""
+minecraft_restore_strip_components: 1
+
+# Nightly backup to NAS + notifications + dead man's switch.
+minecraft_backup_enabled: true
+minecraft_backup_nfs_src: nas.example.lan:/export/backups
+minecraft_notify_ntfy: true
+minecraft_healthchecks: true
+healthchecks_checks:
+  - slug: minecraft
+    timeout: 300
+    grace: 900
+    desc: Minecraft server healthy
+  - slug: minecraft-backup
+    timeout: 86400
+    grace: 10800
+    desc: Nightly Minecraft world backup to NAS

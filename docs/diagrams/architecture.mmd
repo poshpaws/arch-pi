@@ -1,0 +1,38 @@
+flowchart TB
+    subgraph build["Build host (x86_64 Arch)"]
+        script["build-alarm-img.sh<br/>qemu-user-static + arch-chroot"]
+    end
+    alarm[("Arch Linux ARM<br/>tarball + mirror")]
+    image[/"SD card image<br/>.img / .img.zst"/]
+
+    subgraph ctl["Controller"]
+        ansible["Ansible playbooks<br/>site, harden, podman,<br/>media, monitoring"]
+        vault["Ansible Vault<br/>inventories/local"]
+        store["Secret store<br/>Keychain / libsecret"]
+    end
+
+    subgraph pi["Raspberry Pi 4 (pis)"]
+        base["Hardened base<br/>cis_l1, nftables, key-only SSH"]
+        podman["Rootless Podman<br/>Docker API + Compose"]
+        mc["Minecraft server<br/>Quadlet unit"]
+        rip["Disc ripping<br/>whipper, MakeMKV"]
+        timers["User timers<br/>backup, heartbeat, health"]
+    end
+
+    nas[("NAS<br/>NFS: music, backups")]
+    ntfy(["ntfy.sh<br/>failure push"])
+    hc(["Healthchecks.io<br/>dead man's switch"])
+    hub(["Docker Hub<br/>itzg/minecraft-server"])
+
+    alarm --> script --> image -->|"dd to microSD"| base
+    store -->|"vault-pass.sh"| vault --> ansible
+    ansible -->|"SSH + sudo"| base
+    base --> podman --> mc
+    base --> rip
+    hub -->|"image pull"| podman
+    mc --> timers
+    timers -->|"NFS automount"| nas
+    rip -->|"NFS automount"| nas
+    timers -->|"OnFailure"| ntfy
+    timers -->|"pings"| hc
+    ansible -->|"API: create checks"| hc

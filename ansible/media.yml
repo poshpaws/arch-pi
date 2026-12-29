@@ -1,0 +1,16 @@
+---
+# Disc ripping on the Pi.
+#   whipper: audio CD -> FLAC (AccurateRip verified)
+#   makemkv: DVD / Blu-ray -> MKV (lossless, no transcoding)
+#   nfs_mounts: NAS shares (group_vars nfs_mounts_entries), never block boot
+#   ansible-playbook media.yml [--tags nfs|whipper|makemkv]
+- name: Disc ripping
+  hosts: media
+  become: true
+  roles:
+    - role: nfs_mounts
+      tags: [nfs]
+    - role: whipper
+      tags: [whipper]
+    - role: makemkv
+      tags: [makemkv]

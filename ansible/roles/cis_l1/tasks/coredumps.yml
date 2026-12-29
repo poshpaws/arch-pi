@@ -1,0 +1,18 @@
+---
+# CIS 1.5.x: core dumps restricted.
+- name: Disable core dumps via limits
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/60-cis.conf
+    mode: "0644"
+    content: |
+      * hard core 0
+
+- name: Disable systemd-coredump storage
+  ansible.builtin.copy:
+    dest: /etc/systemd/coredump.conf.d/60-cis.conf
+    mode: "0644"
+    content: |
+      [Coredump]
+      Storage=none
+      ProcessSizeMax=0
+  notify: Reload systemd

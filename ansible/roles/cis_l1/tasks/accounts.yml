@@ -1,0 +1,120 @@
+---
+# CIS 5.3-5.4: password quality, lockout, aging, umask, shell timeout.
+- name: Install libpwquality
+  community.general.pacman:
+    name: libpwquality
+    state: present
+  register: cis_l1_pwquality_pkg
+
+# Guard: adding pam_pwquality.so to /etc/pam.d/passwd without the module
+# installed breaks `passwd`. Stop here rather than risk that.
+- name: Check pam_pwquality module is installed
+  ansible.builtin.stat:
+    path: /usr/lib/security/pam_pwquality.so
+  register: cis_l1_pam_pwquality
+
+- name: Fail if pam_pwquality is missing
+  ansible.builtin.assert:
+    that: cis_l1_pam_pwquality.stat.exists
+    fail_msg: >-
+      /usr/lib/security/pam_pwquality.so missing after install
+      (pacman result: {{ cis_l1_pwquality_pkg }}). Not editing PAM.
+  # In --check mode the package is only "would install", so the file can't exist yet.
+  when: not (ansible_check_mode and cis_l1_pwquality_pkg is changed)
+
+# libpwquality may not ship /etc/security/pwquality.conf (built-in defaults
+# apply), so create it if absent.
+- name: Set password quality rules
+  ansible.builtin.lineinfile:
+    path: /etc/security/pwquality.conf
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    regexp: "^#?\\s*{{ item.key }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+  loop: "{{ {'minlen': 14, 'minclass': 4, 'maxrepeat': 3} | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Apply password quality rules to root too
+  ansible.builtin.lineinfile:
+    path: /etc/security/pwquality.conf
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    regexp: "^#?\\s*enforce_for_root"
+    line: enforce_for_root
+
+- name: Enforce pwquality when changing passwords
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/passwd
+    regexp: "^password\\s+required\\s+pam_pwquality\\.so"
+    line: "password\trequired\tpam_pwquality.so retry=3"
+    insertbefore: "^password\\s+include\\s+system-auth"
+    backup: true
+
+# Arch's pambase already wires pam_faillock into system-auth; set its policy.
+- name: Check pam_faillock is in system-auth
+  ansible.builtin.command: grep -c pam_faillock.so /etc/pam.d/system-auth
+  register: cis_l1_faillock_present
+  check_mode: false
+  changed_when: false
+  failed_when: cis_l1_faillock_present.stdout | int == 0
+
+- name: Set account lockout policy
+  ansible.builtin.lineinfile:
+    path: /etc/security/faillock.conf
+    regexp: "^#?\\s*{{ item.key }}\\s*="
+    line: "{{ item.key }} = {{ item.value }}"
+  loop: "{{ {'deny': cis_l1_faillock_deny, 'unlock_time': cis_l1_faillock_unlock_time} | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# CIS 5.3.3.x: no empty passwords accepted by pam_unix.
+- name: Remove nullok from system-auth
+  ansible.builtin.replace:
+    path: /etc/pam.d/system-auth
+    regexp: '\s+nullok\b'
+    replace: ""
+    backup: true
+
+- name: Set login.defs password aging and umask
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: "^#?\\s*{{ item.key }}\\s"
+    line: "{{ item.key }}\t{{ item.value }}"
+  loop: "{{ cis_l1_login_defs | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    cis_l1_login_defs:
+      PASS_MAX_DAYS: "{{ cis_l1_pass_max_days }}"
+      PASS_MIN_DAYS: "{{ cis_l1_pass_min_days }}"
+      PASS_WARN_AGE: "{{ cis_l1_pass_warn_age }}"
+      UMASK: "{{ cis_l1_umask }}"
+
+- name: Lock new accounts 30 days after password expiry
+  ansible.builtin.lineinfile:
+    path: /etc/default/useradd
+    regexp: "^#?\\s*INACTIVE="
+    line: INACTIVE=30
+
+- name: Apply password aging to existing users
+  ansible.builtin.command: >-
+    chage --maxdays {{ cis_l1_pass_max_days }} --mindays {{ cis_l1_pass_min_days }}
+    --warndays {{ cis_l1_pass_warn_age }} {{ item }}
+  loop: "{{ ['root', ansible_user | default('archuser')] }}"
+  changed_when: true
+  when: cis_l1_age_existing_users | bool
+
+- name: Set default umask and shell timeout
+  ansible.builtin.copy:
+    dest: /etc/profile.d/60-cis.sh
+    mode: "0644"
+    content: |
+      umask {{ cis_l1_umask }}
+      TMOUT={{ cis_l1_shell_timeout }}
+      readonly TMOUT
+      export TMOUT

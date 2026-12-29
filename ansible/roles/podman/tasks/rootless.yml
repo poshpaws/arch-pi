@@ -1,0 +1,69 @@
+---
+# Rootless containers map UIDs into a subordinate range. Never rewrite an
+# existing range: images already pulled are owned by those IDs.
+- name: Read subordinate ID files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: [/etc/subuid, /etc/subgid]
+  register: podman_subid_files
+
+- name: Add subordinate ID ranges if missing
+  ansible.builtin.command: >-
+    usermod --add-subuids {{ podman_subid_start }}-{{ podman_subid_start + podman_subid_count - 1 }}
+    --add-subgids {{ podman_subid_start }}-{{ podman_subid_start + podman_subid_count - 1 }}
+    {{ podman_user }}
+  when: podman_subid_files.results | map(attribute='content') | map('b64decode')
+        | reject('search', '(?m)^' ~ podman_user ~ ':') | list | length > 0
+  changed_when: true
+  notify: Reset rootless podman storage
+
+# Linger keeps the user's systemd manager (and so the API socket and any
+# containers it runs) alive without an open login session.
+- name: Enable lingering for podman user
+  ansible.builtin.command: loginctl enable-linger {{ podman_user }}
+  args:
+    creates: /var/lib/systemd/linger/{{ podman_user }}
+
+- name: Wait for user systemd manager
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ podman_uid }}/bus"
+    timeout: 30
+  when: not ansible_check_mode
+
+- name: Enable rootless Docker API socket
+  ansible.builtin.systemd_service:
+    name: podman.socket
+    scope: user
+    state: started
+    enabled: true
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env }}"
+  # In --check the units may not exist yet (package only "would install").
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Configure container auto-update timer
+  ansible.builtin.systemd_service:
+    name: podman-auto-update.timer
+    scope: user
+    state: "{{ 'started' if podman_auto_update else 'stopped' }}"
+    enabled: "{{ podman_auto_update }}"
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env }}"
+
+# docker CLI, docker-compose and Docker SDKs find the socket via DOCKER_HOST.
+  # In --check the units may not exist yet (package only "would install").
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Point DOCKER_HOST at the user's podman socket
+  ansible.builtin.copy:
+    dest: /etc/profile.d/podman-docker-host.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Docker clients -> rootless podman API (per user, if its socket is up).
+      if [ -n "$XDG_RUNTIME_DIR" ] && [ -S "$XDG_RUNTIME_DIR/podman/podman.sock" ]; then
+          export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/podman/podman.sock"
+      fi

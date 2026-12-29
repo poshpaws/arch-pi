@@ -1,0 +1,15 @@
+---
+# Dead man's switch: Healthchecks.io checks, managed via its API, pinged from
+# each Pi. Alerts come from Healthchecks, so they work when a Pi is off.
+#   ./set-vault-secret.sh vault_healthchecks_api_key   (once)
+#   ansible-playbook monitoring.yml
+- name: Healthchecks monitoring
+  hosts: pis
+  become: true
+  pre_tasks:
+    - name: Look up user for runtime dir
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ healthchecks_user | default(ansible_user) | default('archuser') }}"
+  roles:
+    - healthchecks

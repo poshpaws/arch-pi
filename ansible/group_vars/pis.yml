@@ -1,0 +1,5 @@
+---
+# Every Pi on the Arch image.
+# site.yml enables mDNS in systemd-resolved; let it through the CIS firewall
+# so <hostname>.local resolves from the LAN.
+cis_l1_firewall_allow_mdns: true

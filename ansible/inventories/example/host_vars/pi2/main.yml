@@ -1,0 +1,3 @@
+---
+# Example legacy (Debian + Docker) host awaiting re-image.
+pi_hostname: pi2

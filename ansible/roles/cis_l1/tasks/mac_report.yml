@@ -1,0 +1,14 @@
+---
+# CIS 1.3.x wants AppArmor enforcing. Whether the Pi kernel supports it is
+# unknown, so report the active LSMs rather than change boot parameters.
+- name: Read active Linux security modules
+  ansible.builtin.slurp:
+    src: /sys/kernel/security/lsm
+  register: cis_l1_lsm
+
+- name: Report AppArmor status
+  ansible.builtin.debug:
+    msg: >-
+      Active LSMs: {{ cis_l1_lsm.content | b64decode }}.
+      {{ 'AppArmor is active.' if 'apparmor' in (cis_l1_lsm.content | b64decode)
+         else 'AppArmor NOT active: CIS 1.3 not met (needs kernel support + lsm= boot parameter).' }}

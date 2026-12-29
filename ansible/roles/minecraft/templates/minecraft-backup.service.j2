@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Back up Minecraft world to NAS
+{% if minecraft_notify_ntfy %}
+OnFailure=ntfy-failure@%n.service
+{% endif %}
+
+[Service]
+Type=oneshot
+ExecStart={{ minecraft_user_home }}/.local/bin/minecraft-backup
+# Low priority: do not starve the running server.
+Nice=10
+IOSchedulingClass=idle

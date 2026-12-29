@@ -1,0 +1,33 @@
+#!/bin/bash
+# One-off per CD drive: detect read offset and audio-cache behaviour so
+# whipper's AccurateRip verification works. Results are written by whipper
+# into ~/.config/whipper/whipper.conf as a [drive:...] section.
+# Run as the rip user, not root.
+set -euo pipefail
+
+if [[ $EUID -eq 0 ]]; then
+    echo "Run as your normal user, not root: config is per user." >&2
+    exit 1
+fi
+if ! id -nG | grep -qw optical; then
+    echo "Not in group 'optical' in this session. Log out and back in first." >&2
+    exit 1
+fi
+
+echo "== Drives found"
+whipper drive list
+
+echo
+echo "Insert a commercially pressed audio CD (not a CD-R; it must be in the"
+read -rp "AccurateRip database), then press Enter... "
+
+echo "== Analysing audio cache behaviour (can take several minutes)"
+whipper drive analyze
+
+echo "== Finding read offset (tries common offsets against AccurateRip)"
+whipper offset find
+
+echo
+echo "== Saved drive settings"
+whipper drive list
+echo "Done. Rip with: whipper cd rip"

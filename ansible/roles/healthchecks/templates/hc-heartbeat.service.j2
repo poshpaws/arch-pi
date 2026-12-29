@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Healthchecks heartbeat
+
+[Service]
+Type=oneshot
+ExecStart={{ healthchecks_user_home }}/.local/bin/hc-heartbeat

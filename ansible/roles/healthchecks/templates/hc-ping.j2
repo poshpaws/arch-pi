@@ -1,0 +1,15 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Usage: hc-ping <slug> [start|fail|<exit-code>]   (stdin, if any, is the body)
+# Never fails the caller: monitoring must not break the job it monitors.
+set -uo pipefail
+slug="${1:?slug required}"; kind="${2:-}"
+url_file="$HOME/.config/healthchecks/$slug.url"
+[[ -r "$url_file" ]] || { echo "hc-ping: no URL for $slug" >&2; exit 0; }
+url="$(cat "$url_file")${kind:+/$kind}"
+if [[ -t 0 ]]; then
+    curl -fsS -m 15 --retry 3 -o /dev/null "$url" || echo "hc-ping: ping failed ($slug)" >&2
+else
+    curl -fsS -m 15 --retry 3 -o /dev/null --data-binary @- "$url" || echo "hc-ping: ping failed ($slug)" >&2
+fi
+exit 0

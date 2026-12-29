@@ -1,0 +1,38 @@
+---
+# CIS 5.1.x: SSH server configuration. Key-only auth is already set at image
+# build (01-keys-only.conf); this adds the remaining controls.
+- name: Write login banner for SSH
+  ansible.builtin.copy:
+    dest: /etc/issue.net
+    mode: "0644"
+    content: "{{ cis_l1_banner }}"
+
+- name: Write sshd CIS drop-in
+  ansible.builtin.template:
+    src: sshd-cis.conf.j2
+    dest: /etc/ssh/sshd_config.d/02-cis.conf
+    mode: "0600"
+  notify: Validate and restart sshd
+
+- name: Restrict sshd_config permissions
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Find SSH host private keys
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ssh_host_*_key
+  register: cis_l1_host_keys
+
+- name: Restrict SSH host private key permissions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ cis_l1_host_keys.files }}"
+  loop_control:
+    label: "{{ item.path }}"

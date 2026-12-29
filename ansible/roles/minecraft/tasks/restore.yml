@@ -1,0 +1,42 @@
+---
+# Only restore into an empty server: never overwrite a live world.
+- name: Check for an existing world
+  ansible.builtin.stat:
+    path: "{{ minecraft_data_dir }}/{{ minecraft_level_name }}/level.dat"
+  register: minecraft_existing_world
+
+- name: Stop server before restore
+  ansible.builtin.systemd_service:
+    name: minecraft.service
+    scope: user
+    state: stopped
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  failed_when: false
+  when: not minecraft_existing_world.stat.exists
+
+- name: Unpack world archive
+  ansible.builtin.unarchive:
+    src: "{{ minecraft_restore_archive }}"
+    dest: "{{ minecraft_data_dir }}"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    extra_opts: "{{ ['--strip-components=' ~ minecraft_restore_strip_components] if minecraft_restore_strip_components | int > 0 else [] }}"
+  # In --check the data dir is only "would create", so there is nowhere to unpack.
+  when: not minecraft_existing_world.stat.exists and not ansible_check_mode
+
+- name: Check restored world is where the server expects it
+  ansible.builtin.stat:
+    path: "{{ minecraft_data_dir }}/{{ minecraft_level_name }}/level.dat"
+  register: minecraft_restored_world
+  when: not minecraft_existing_world.stat.exists and not ansible_check_mode
+
+- name: Fail if restore layout is wrong
+  ansible.builtin.assert:
+    that: minecraft_restored_world.stat.exists
+    fail_msg: >-
+      {{ minecraft_level_name }}/level.dat not found under {{ minecraft_data_dir }}
+      after unpacking. Inspect the archive (tar tzf) and set
+      minecraft_restore_strip_components.
+  when: not minecraft_existing_world.stat.exists and not ansible_check_mode

@@ -1,0 +1,48 @@
+---
+# Built as the unprivileged user (makepkg refuses root). Dependencies are
+# already installed by pacman, so makepkg runs without -s and never calls sudo.
+- name: Fetch pinned AUR PKGBUILD
+  ansible.builtin.git:
+    repo: "{{ makemkv_aur_url }}"
+    dest: "{{ makemkv_build_dir }}"
+    version: "{{ makemkv_aur_commit }}"
+    force: true
+  become: true
+  become_user: "{{ makemkv_user }}"
+
+- name: Read PKGBUILD
+  ansible.builtin.slurp:
+    src: "{{ makemkv_build_dir }}/PKGBUILD"
+  register: makemkv_pkgbuild
+
+- name: Check PKGBUILD matches pinned version
+  ansible.builtin.assert:
+    that:
+      - (makemkv_pkgbuild.content | b64decode) is search('(?m)^pkgver=' ~ (makemkv_version.split('-')[0] | regex_escape) ~ '$')
+      - (makemkv_pkgbuild.content | b64decode) is search('(?m)^pkgrel=' ~ makemkv_version.split('-')[1] ~ '$')
+    fail_msg: AUR commit {{ makemkv_aur_commit }} is not makemkv {{ makemkv_version }}.
+
+# Source checksums are pinned in the PKGBUILD and verified by makepkg.
+- name: Build makemkv package
+  ansible.builtin.command: makepkg --noconfirm --cleanbuild --force
+  args:
+    chdir: "{{ makemkv_build_dir }}"
+  become: true
+  become_user: "{{ makemkv_user }}"
+  async: "{{ makemkv_build_timeout }}"
+  poll: 30
+  changed_when: true
+
+- name: List built package files
+  ansible.builtin.command: makepkg --packagelist
+  args:
+    chdir: "{{ makemkv_build_dir }}"
+  become: true
+  become_user: "{{ makemkv_user }}"
+  register: makemkv_pkgfiles
+  changed_when: false
+
+- name: Install built package
+  community.general.pacman:
+    name: "{{ makemkv_pkgfiles.stdout_lines | reject('search', '-debug-') | list }}"
+    state: present

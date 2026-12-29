@@ -1,0 +1,8 @@
+---
+# CIS 2.1.x: time synchronisation in use. The Pi has no RTC, so this also
+# keeps TLS and pacman signature checks working after boot.
+- name: Enable systemd-timesyncd
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd
+    state: started
+    enabled: true

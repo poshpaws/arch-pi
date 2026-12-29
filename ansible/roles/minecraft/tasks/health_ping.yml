@@ -1,0 +1,32 @@
+---
+# Requires the healthchecks role's hc-ping and a "minecraft" entry in
+# healthchecks_checks (monitoring.yml creates the check).
+- name: Install Minecraft health ping script
+  ansible.builtin.template:
+    src: minecraft-health-ping.j2
+    dest: "{{ minecraft_user_home }}/.local/bin/minecraft-health-ping"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0755"
+
+- name: Install Minecraft health ping service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ minecraft_user_home }}/.config/systemd/user/{{ item }}"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0644"
+  loop: [minecraft-health-ping.service, minecraft-health-ping.timer]
+
+- name: Enable Minecraft health ping timer
+  ansible.builtin.systemd_service:
+    name: minecraft-health-ping.timer
+    scope: user
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  # In --check the unit file is not written yet.
+  ignore_errors: "{{ ansible_check_mode }}"

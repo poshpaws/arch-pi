@@ -1,0 +1,76 @@
+---
+- name: Install build and runtime dependencies
+  community.general.pacman:
+    name: "{{ makemkv_build_packages + makemkv_runtime_packages }}"
+    state: present
+
+- name: Read installed makemkv version
+  ansible.builtin.command: pacman -Q makemkv
+  register: makemkv_installed
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Decide whether to build
+  ansible.builtin.set_fact:
+    makemkv_needs_build: "{{ makemkv_installed.stdout != 'makemkv ' ~ makemkv_version }}"
+
+- name: Build and install makemkv from AUR
+  ansible.builtin.import_tasks: build.yml
+  when: makemkv_needs_build | bool and not ansible_check_mode
+
+- name: Report pending build in check mode
+  ansible.builtin.debug:
+    msg: "Would build makemkv {{ makemkv_version }} (installed: {{ makemkv_installed.stdout | default('none', true) }})"
+  when: makemkv_needs_build | bool and ansible_check_mode
+
+- name: Create output directory
+  ansible.builtin.file:
+    path: "{{ makemkv_output_directory }}"
+    state: directory
+    owner: "{{ makemkv_user }}"
+    group: "{{ makemkv_user }}"
+    mode: "0755"
+
+- name: Create MakeMKV settings directory
+  ansible.builtin.file:
+    path: "{{ makemkv_user_home }}/.MakeMKV"
+    state: directory
+    owner: "{{ makemkv_user }}"
+    group: "{{ makemkv_user }}"
+    mode: "0700"
+
+- name: Set MakeMKV registration key
+  ansible.builtin.lineinfile:
+    path: "{{ makemkv_user_home }}/.MakeMKV/settings.conf"
+    regexp: '^app_Key\s*='
+    line: 'app_Key = "{{ makemkv_app_key }}"'
+    create: true
+    owner: "{{ makemkv_user }}"
+    group: "{{ makemkv_user }}"
+    mode: "0600"
+  no_log: true
+  when: makemkv_app_key | length > 0
+
+- name: Install rip-video helper
+  ansible.builtin.template:
+    src: rip-video.j2
+    dest: /usr/local/bin/rip-video
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check makemkv package is installed
+  ansible.builtin.command: pacman -Q makemkv
+  register: makemkv_check
+  check_mode: false
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Report makemkv status
+  ansible.builtin.debug:
+    msg: >-
+      {{ makemkv_check.stdout }} installed. Rips go to {{ makemkv_output_directory }}.
+      Read the EULA in /usr/share/licenses/makemkv/eula_en_linux.txt. Log in
+      again for the optical group, then run: rip-video
+  when: not ansible_check_mode

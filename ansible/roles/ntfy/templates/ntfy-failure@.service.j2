@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Use from any user unit:  OnFailure=ntfy-failure@%n.service
+[Unit]
+Description=Notify via ntfy that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'journalctl --user -u "%i" -n 15 --no-pager -o cat | PRIORITY=high TAGS=warning %h/.local/bin/ntfy-send "%i failed on %H"'

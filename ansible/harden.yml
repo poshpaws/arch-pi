@@ -1,0 +1,10 @@
+---
+# Apply CIS Level 1 style hardening (adapted from the Ubuntu/Debian benchmark;
+# CIS publishes no Arch Linux benchmark).
+#   Dry run:        ansible-playbook harden.yml --check --diff
+#   One area only:  ansible-playbook harden.yml --tags ssh
+- name: CIS Level 1 hardening
+  hosts: pis
+  become: true
+  roles:
+    - cis_l1

@@ -1,0 +1,14 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Heartbeat: success if the host-specific check passes, otherwise /fail with
+# its output, so Healthchecks shows why.
+set -uo pipefail
+{% if healthchecks_heartbeat_check %}
+if out="$( { {{ healthchecks_heartbeat_check }} ; } 2>&1 )"; then
+    printf '%s\n' "$out" | "$HOME/.local/bin/hc-ping" heartbeat
+else
+    printf '%s\n' "$out" | "$HOME/.local/bin/hc-ping" heartbeat fail
+fi
+{% else %}
+"$HOME/.local/bin/hc-ping" heartbeat </dev/null
+{% endif %}

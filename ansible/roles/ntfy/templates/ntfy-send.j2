@@ -1,0 +1,10 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Usage: echo "message" | [PRIORITY=high] [TAGS=warning] ntfy-send "Title"
+set -euo pipefail
+# shellcheck source=/dev/null
+. "$HOME/.config/ntfy/env"
+title="${1:?title required}"
+args=(-fsS --max-time 20 -H "Title: $title" -H "Priority: ${PRIORITY:-default}")
+[[ -n "${TAGS:-}" ]] && args+=(-H "Tags: $TAGS")
+curl "${args[@]}" --data-binary @- "$NTFY_SERVER/$NTFY_TOPIC" >/dev/null

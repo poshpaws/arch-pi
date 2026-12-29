@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: archuser
+  description: MakeMKV (AUR, pinned) for DVD and Blu-ray ripping to MKV
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: ArchLinux
+      versions: [all]
+dependencies:
+  - role: optical_drive
+    vars:
+      optical_drive_user: "{{ makemkv_user }}"

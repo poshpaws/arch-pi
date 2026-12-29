@@ -1,0 +1,44 @@
+#!/usr/bin/nft -f
+# {{ ansible_managed }}
+{% set v4 = cis_l1_ssh_allowed_sources | reject('search', ':') | list %}
+{% set v6 = cis_l1_ssh_allowed_sources | select('search', ':') | list %}
+flush ruleset
+
+table inet filter {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state invalid drop
+        ct state { established, related } accept
+        iif lo accept
+        iif != lo ip saddr 127.0.0.0/8 drop
+        iif != lo ip6 saddr ::1 drop
+        meta l4proto icmp accept
+        # IPv6 neighbour discovery and RA need ICMPv6.
+        meta l4proto ipv6-icmp accept
+{% if cis_l1_firewall_allow_mdns %}
+        # mDNS queries and responses (multicast only)
+        ip daddr 224.0.0.251 udp dport 5353 accept
+        ip6 daddr ff02::fb udp dport 5353 accept
+{% endif %}
+{% for port in cis_l1_firewall_tcp_ports %}
+{% if cis_l1_ssh_allowed_sources | length == 0 %}
+        tcp dport {{ port }} accept
+{% else %}
+{% if v4 %}
+        ip saddr { {{ v4 | join(', ') }} } tcp dport {{ port }} accept
+{% endif %}
+{% if v6 %}
+        ip6 saddr { {{ v6 | join(', ') }} } tcp dport {{ port }} accept
+{% endif %}
+{% endif %}
+{% endfor %}
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+}

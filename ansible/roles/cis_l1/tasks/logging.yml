@@ -1,0 +1,12 @@
+---
+# CIS 6.1.x: journald persistent and compressed. Size capped for SD card wear.
+- name: Configure journald
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/60-cis.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      Storage=persistent
+      Compress=yes
+      SystemMaxUse={{ cis_l1_journal_max_use }}
+  notify: Restart journald

@@ -1,0 +1,65 @@
+---
+- name: Create drop-in directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/system/tmp.mount.d
+    - /etc/systemd/coredump.conf.d
+    - /etc/systemd/journald.conf.d
+    - /etc/modprobe.d
+    - /etc/security/limits.d
+    - /etc/sysctl.d
+    - /etc/profile.d
+  tags: [always]
+
+- name: Filesystem mounts and kernel modules
+  ansible.builtin.import_tasks: filesystem.yml
+  tags: [filesystem]
+
+- name: Kernel parameters
+  ansible.builtin.import_tasks: sysctl.yml
+  tags: [sysctl]
+
+- name: Core dumps
+  ansible.builtin.import_tasks: coredumps.yml
+  tags: [coredumps]
+
+- name: Unneeded services
+  ansible.builtin.import_tasks: services.yml
+  tags: [services]
+
+- name: Time synchronisation
+  ansible.builtin.import_tasks: time.yml
+  tags: [time]
+
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [firewall]
+
+- name: SSH server
+  ansible.builtin.import_tasks: ssh.yml
+  tags: [ssh]
+
+- name: PAM and accounts
+  ansible.builtin.import_tasks: accounts.yml
+  tags: [accounts]
+
+- name: Sudo policy
+  ansible.builtin.import_tasks: sudo.yml
+  tags: [sudo]
+
+- name: Logging
+  ansible.builtin.import_tasks: logging.yml
+  tags: [logging]
+
+- name: Banners and file permissions
+  ansible.builtin.import_tasks: permissions.yml
+  tags: [permissions]
+
+- name: Mandatory access control status
+  ansible.builtin.import_tasks: mac_report.yml
+  tags: [mac]

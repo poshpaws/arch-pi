@@ -1,0 +1,7 @@
+---
+- name: Reset rootless podman storage
+  ansible.builtin.command: podman system migrate
+  become: true
+  become_user: "{{ podman_user }}"
+  environment: "{{ podman_user_env }}"
+  changed_when: true

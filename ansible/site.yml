@@ -1,0 +1,204 @@
+---
+# Site baseline for Pis built from build-alarm-img.sh:
+#   1. One-off per host: re-create the pacman keyring. The image build ran
+#      pacman-key --init, so every Pi flashed from it shares the same local
+#      master signing key; this gives each Pi its own.
+#   2. Hostname from inventory var pi_hostname (default: inventory name).
+#   3. Read-only checks that the image build settings took effect.
+- name: Set hostname
+  hosts: pis
+  become: true
+  vars:
+    target_hostname: "{{ pi_hostname | default(inventory_hostname) }}"
+  tasks:
+    - name: Set system hostname
+      ansible.builtin.hostname:
+        name: "{{ target_hostname }}"
+        use: systemd
+      notify: Renew DHCP lease
+
+    # Lets the Pi resolve its own name without DNS (sudo, some daemons).
+    - name: Map hostname to loopback in /etc/hosts
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1\s'
+        line: "127.0.1.1\t{{ target_hostname }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    # mDNS via systemd-resolved (no avahi): answers <hostname>.local and
+    # resolves other .local names. LLMNR off: Windows-style name resolution
+    # that is a common spoofing target and unused on a Mac/UniFi LAN.
+    - name: Create resolved and networkd drop-in directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/systemd/resolved.conf.d
+        - /etc/systemd/network/en.network.d
+
+    - name: Enable mDNS and disable LLMNR in resolved
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/60-mdns.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Resolve]
+          MulticastDNS=yes
+          LLMNR=no
+      notify: Restart resolved
+
+    # networkd turns mDNS off per link unless the .network file enables it.
+    - name: Enable mDNS on wired links
+      ansible.builtin.copy:
+        dest: /etc/systemd/network/en.network.d/60-mdns.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Network]
+          MulticastDNS=yes
+      notify: Reload networkd
+
+  handlers:
+    - name: Restart resolved
+      ansible.builtin.systemd_service:
+        name: systemd-resolved
+        state: restarted
+
+    - name: Reload networkd
+      ansible.builtin.command: networkctl reload
+      changed_when: true
+
+    # networkd sends the hostname in DHCP requests; renewing updates the
+    # client name the UDM shows. Renew keeps the address, so SSH survives.
+    - name: Renew DHCP lease
+      ansible.builtin.command: networkctl renew {{ ansible_facts['default_ipv4']['interface'] }}
+      changed_when: true
+
+- name: Re-initialise pacman keyring
+  hosts: pis
+  become: true
+  vars:
+    keyring_dir: /etc/pacman.d/gnupg
+    keyring_marker: /var/lib/pacman-keyring-reinit.done
+  tasks:
+    # No RTC on the Pi: a key generated with a wrong clock gets a bad creation
+    # date and later signature checks can fail.
+    - name: Wait for NTP time sync
+      ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+      register: ntp_synced
+      check_mode: false
+      until: ntp_synced.stdout == 'yes'
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Check whether keyring was already re-initialised on this host
+      ansible.builtin.stat:
+        path: "{{ keyring_marker }}"
+      register: keyring_reinit
+
+    - name: Re-create keyring with a host-unique master key
+      when: not keyring_reinit.stat.exists
+      block:
+        - name: Remove image-build keyring
+          ansible.builtin.file:
+            path: "{{ keyring_dir }}"
+            state: absent
+
+        - name: Generate new local master key
+          ansible.builtin.command: pacman-key --init
+          changed_when: true
+
+        - name: Import and trust Arch Linux ARM packager keys
+          ansible.builtin.command: pacman-key --populate archlinuxarm
+          changed_when: true
+
+        - name: Stop gpg-agent started by pacman-key
+          ansible.builtin.command: gpgconf --homedir {{ keyring_dir }} --kill all
+          changed_when: false
+
+        - name: Record keyring re-initialisation
+          ansible.builtin.copy:
+            dest: "{{ keyring_marker }}"
+            content: "{{ ansible_facts['date_time']['iso8601'] }}\n"
+            mode: "0644"
+
+    - name: List keyring secret keys
+      ansible.builtin.command: gpg --homedir {{ keyring_dir }} --list-secret-keys --with-colons
+      register: keyring_secret
+      check_mode: false
+      changed_when: false
+
+    - name: List keyring public keys
+      ansible.builtin.command: gpg --homedir {{ keyring_dir }} --list-keys --with-colons
+      register: keyring_public
+      check_mode: false
+      changed_when: false
+
+    - name: Check keyring has one local master key and ALARM packager keys
+      ansible.builtin.assert:
+        that:
+          - keyring_secret.stdout_lines | select('match', '^sec:') | list | length == 1
+          - keyring_public.stdout is search('Arch Linux ARM Build System')
+        fail_msg: Keyring incomplete; delete {{ keyring_marker }} and re-run.
+
+- name: Verify Pi image baseline
+  hosts: pis
+  become: true
+  tasks:
+    - name: Check host is Arch Linux ARM on aarch64
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Archlinux'
+          - ansible_facts['architecture'] == 'aarch64'
+        fail_msg: "Unexpected platform: {{ ansible_facts['distribution'] }} {{ ansible_facts['architecture'] }}"
+
+    - name: Read effective sshd configuration
+      ansible.builtin.command: sshd -T
+      register: sshd_effective
+      check_mode: false
+      changed_when: false
+
+    # OpenSSH 10 prints `sshd -T` keys in CamelCase, older versions lowercase.
+    - name: Check SSH is key-only
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in sshd_lines"
+          - "'kbdinteractiveauthentication no' in sshd_lines"
+          - "'permitrootlogin without-password' in sshd_lines
+             or 'permitrootlogin prohibit-password' in sshd_lines"
+        fail_msg: "{{ sshd_lines | select('search', 'passwordauth|kbdinteractive|permitrootlogin') | list }}"
+      vars:
+        sshd_lines: "{{ sshd_effective.stdout_lines | map('lower') | list }}"
+
+    - name: Read alarm account expiry
+      ansible.builtin.getent:
+        database: shadow
+        key: alarm
+      failed_when: false
+
+    - name: Check alarm account is expired
+      ansible.builtin.assert:
+        that: ansible_facts['getent_shadow']['alarm'][6] == '1'
+      when: "'alarm' in ansible_facts.get('getent_shadow', {})"
+
+    - name: Check first-boot root grow ran
+      ansible.builtin.stat:
+        path: /var/lib/grow-rootfs.done
+      register: grow_marker
+
+    - name: Report root filesystem size
+      ansible.builtin.debug:
+        msg: >-
+          grow-rootfs done: {{ grow_marker.stat.exists }};
+          / is {{ (root_mount.size_total / 1024**3) | round(1) }} GiB,
+          {{ (root_mount.size_available / 1024**3) | round(1) }} GiB free
+      vars:
+        root_mount: "{{ ansible_facts['mounts'] | selectattr('mount', 'equalto', '/') | first }}"

@@ -1,0 +1,64 @@
+---
+- name: Require Healthchecks API key
+  ansible.builtin.assert:
+    that: healthchecks_api_key | length > 0
+    fail_msg: Run ./set-vault-secret.sh vault_healthchecks_api_key (project API key, read-write).
+    quiet: true
+
+- name: Build list of checks
+  ansible.builtin.set_fact:
+    healthchecks_all: >-
+      {{ ([{'slug': 'heartbeat', 'timeout': healthchecks_heartbeat_timeout,
+            'grace': healthchecks_heartbeat_grace,
+            'desc': 'Host alive, pinged every ' ~ healthchecks_heartbeat_interval}]
+          if healthchecks_heartbeat_enabled else []) + healthchecks_checks }}
+
+- name: Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ healthchecks_user }}"
+    group: "{{ healthchecks_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ healthchecks_user_home }}/.config/healthchecks", mode: "0700" }
+    - { path: "{{ healthchecks_user_home }}/.local/bin", mode: "0755" }
+    - { path: "{{ healthchecks_user_home }}/.config/systemd/user", mode: "0755" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Manage checks via Healthchecks API
+  ansible.builtin.import_tasks: api.yml
+  when: not ansible_check_mode
+
+- name: Install hc-ping and heartbeat scripts
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ healthchecks_user_home }}/.local/bin/{{ item }}"
+    owner: "{{ healthchecks_user }}"
+    group: "{{ healthchecks_user }}"
+    mode: "0755"
+  loop: [hc-ping, hc-heartbeat]
+
+- name: Install heartbeat service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ healthchecks_user_home }}/.config/systemd/user/{{ item }}"
+    owner: "{{ healthchecks_user }}"
+    group: "{{ healthchecks_user }}"
+    mode: "0644"
+  loop: [hc-heartbeat.service, hc-heartbeat.timer]
+
+- name: Set heartbeat timer state
+  ansible.builtin.systemd_service:
+    name: hc-heartbeat.timer
+    scope: user
+    enabled: "{{ healthchecks_heartbeat_enabled }}"
+    state: "{{ 'started' if healthchecks_heartbeat_enabled else 'stopped' }}"
+    daemon_reload: true
+  become: true
+  become_user: "{{ healthchecks_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][healthchecks_user][1] }}"
+  # In --check the unit file is not written yet.
+  ignore_errors: "{{ ansible_check_mode }}"

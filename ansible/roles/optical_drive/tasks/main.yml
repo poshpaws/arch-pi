@@ -1,0 +1,38 @@
+---
+# USB CD/DVD/BD drives need usb-storage (or uas). The cis_l1 role blocks
+# usb-storage by default; fail early with a clear message.
+- name: Check usb-storage is not blocked by modprobe config
+  ansible.builtin.command: grep -rlsE '^install\s+usb-storage\s+/bin/(false|true)' /etc/modprobe.d
+  register: optical_drive_usb_blocked
+  check_mode: false
+  changed_when: false
+  failed_when: optical_drive_usb_blocked.rc not in [0, 1]
+
+- name: Fail if usb-storage is blocked
+  ansible.builtin.assert:
+    that: optical_drive_usb_blocked.rc == 1
+    fail_msg: >-
+      usb-storage is blocked in {{ optical_drive_usb_blocked.stdout_lines | join(', ') }}.
+      Remove it from cis_l1_disabled_modules and run harden.yml --tags filesystem.
+
+# MakeMKV and cdrdao talk to the drive through /dev/sg*, which needs the
+# SCSI generic module loaded at boot.
+- name: Load sg module at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/sg.conf
+    content: "sg\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Load sg module now
+  community.general.modprobe:
+    name: sg
+    state: present
+
+# /dev/sr* and matching /dev/sg* are group "optical" via systemd udev rules.
+- name: Give user optical drive access
+  ansible.builtin.user:
+    name: "{{ optical_drive_user }}"
+    groups: optical
+    append: true

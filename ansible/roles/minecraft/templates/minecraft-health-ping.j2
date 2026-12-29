@@ -1,0 +1,23 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Minecraft liveness for Healthchecks (check slug "minecraft"):
+#   healthy                      -> success ping
+#   failed / unhealthy           -> fail ping with the reason
+#   starting / stopped on purpose -> no ping (Healthchecks alerts only if this
+#                                    lasts longer than timeout + grace)
+set -uo pipefail
+PING="$HOME/.local/bin/hc-ping"
+state="$(systemctl --user show minecraft.service -p ActiveState --value)"
+case "$state" in
+    active)
+        health="$(podman inspect -f '{% raw %}{{.State.Health.Status}}{% endraw %}' minecraft 2>/dev/null || echo unknown)"
+        case "$health" in
+            healthy)  echo "minecraft healthy" | "$PING" minecraft ;;
+            starting) echo "minecraft starting; no ping" ;;
+            *)        echo "minecraft running but $health" | "$PING" minecraft fail ;;
+        esac ;;
+    failed)
+        journalctl --user -u minecraft.service -n 15 --no-pager -o cat | "$PING" minecraft fail ;;
+    *)
+        echo "minecraft $state; no ping" ;;
+esac

@@ -1,0 +1,95 @@
+---
+- name: Require Minecraft EULA acceptance
+  ansible.builtin.assert:
+    that: minecraft_eula_accepted | bool
+    fail_msg: >-
+      Read https://aka.ms/MinecraftEULA and set minecraft_eula_accepted: true
+      (host_vars) to run the server.
+
+- name: Create data and config directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ minecraft_data_dir }}", mode: "0750" }
+    - { path: "{{ minecraft_user_home }}/.config/containers/systemd", mode: "0755" }
+    - { path: "{{ minecraft_user_home }}/.config/minecraft", mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Set up ntfy notifications
+  ansible.builtin.include_role:
+    name: ntfy
+  vars:
+    ntfy_user: "{{ minecraft_user }}"
+  when: minecraft_notify_ntfy | bool
+
+- name: Restore world from archive
+  ansible.builtin.import_tasks: restore.yml
+  when: minecraft_restore_archive | length > 0
+
+- name: Write server settings
+  ansible.builtin.template:
+    src: server.env.j2
+    dest: "{{ minecraft_user_home }}/.config/minecraft/server.env"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0600"
+  notify: Restart minecraft
+
+- name: Write Quadlet container unit
+  ansible.builtin.template:
+    src: minecraft.container.j2
+    dest: "{{ minecraft_user_home }}/.config/containers/systemd/minecraft.container"
+    owner: "{{ minecraft_user }}"
+    group: "{{ minecraft_user }}"
+    mode: "0644"
+  notify: Restart minecraft
+
+# Apply config changes first: on a first run the handler's restart is also the
+# first start, so the server starts once. Restarting a server that is still
+# loading cannot stop cleanly (RCON is not up yet).
+- name: Apply pending restarts
+  ansible.builtin.meta: flush_handlers
+
+# Quadlet-generated units are started, not enabled: [Install] in the
+# .container file is applied by the generator at every boot.
+- name: Ensure Minecraft server is running
+  ansible.builtin.systemd_service:
+    name: minecraft.service
+    scope: user
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ minecraft_user }}"
+  environment: "{{ podman_user_env }}"
+  # In --check the Quadlet file is not written, so the unit does not exist.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Configure LAN game announcer
+  ansible.builtin.import_tasks: lan_announce.yml
+
+- name: Configure nightly NAS backup
+  ansible.builtin.include_tasks: backup.yml
+  when: minecraft_backup_enabled | bool
+
+- name: Configure Healthchecks health ping
+  ansible.builtin.import_tasks: health_ping.yml
+  when: minecraft_healthchecks | bool
+
+- name: Wait for Minecraft port
+  ansible.builtin.wait_for:
+    port: "{{ minecraft_port }}"
+    timeout: 900
+  when: not ansible_check_mode
+
+- name: Report Minecraft status
+  ansible.builtin.debug:
+    msg: >-
+      Minecraft {{ minecraft_version }} listening on
+      {{ ansible_host | default(inventory_hostname) }}:{{ minecraft_port }}.
+      Logs: journalctl --user -u minecraft -f. Console: podman exec -i minecraft rcon-cli
+  when: not ansible_check_mode
